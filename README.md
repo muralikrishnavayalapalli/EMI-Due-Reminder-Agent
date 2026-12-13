@@ -14,6 +14,8 @@
 
 **Let the model handle language. Let application code enforce the workflow.**
 
+**Branch note:** This README describes the full-stack implementation on `development`. The `main` branch is an older Version 1 snapshot: it does not contain the React frontend, audio upload route, or PCM WebSocket route. Its README is maintained separately to describe that branch accurately.
+
 [Live Dashboard](https://emi-due-reminder-agent.pages.dev) · [Backend API](https://emi-due-reminder-api.onrender.com) · [API Docs](https://emi-due-reminder-api.onrender.com/docs)
 
 </div>
@@ -116,10 +118,10 @@ The React application currently exposes these sections:
 
 - **Overview** — operations dashboard landing page.
 - **Live Simulator** — start a backend session and exchange text messages with the agent.
-- **Call History** — calls/session history interface.
-- **Escalations** — escalation workspace interface.
+- **Call History** — placeholder screen; the backend does not currently expose a call-history listing endpoint.
+- **Escalations** — placeholder screen; the backend does not currently expose an escalation-list or case-management endpoint.
 
-The dashboard is a demonstration UI. The text simulator is the end-to-end frontend workflow verified against the deployed backend.
+The dashboard is a demonstration UI. The text simulator is the end-to-end frontend workflow verified against the deployed backend. The Call History and Escalations pages do not yet display live records or support operational actions.
 
 ### Conversation workflow
 
@@ -147,7 +149,7 @@ Configured rules include a maximum of two verification attempts, a PTP date wind
 
 ### Voice-related backend components
 
-The backend also contains an audio upload route, Groq Whisper transcription integration, and a PCM WebSocket transport at `/ws/pcm/{session_id}`. However, the current React simulator labels microphone and hands-free voice as a future milestone. **Do not interpret the presence of backend audio routes as a completed browser voice experience.** Browser voice integration and end-to-end voice validation remain outstanding.
+The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, a PCM WebSocket transport (`/ws/pcm/{session_id}`), and static voice UI assets served under `/ui`. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice UI, audio upload and WebSocket separately before claiming end-to-end browser voice support.
 
 ## 🏗️ Architecture and conversation flow
 
@@ -204,9 +206,9 @@ The primary HTTP routes include:
 | `POST` | `/calls/{session_id}/voice` | Submit audio for transcription and agent processing |
 | `GET` | `/metrics` | Read aggregate call metrics; requires `X-API-Key` |
 | `GET` | `/dispositions` | Read disposition events; requires `X-API-Key` |
-| `WS` | `/ws/pcm/{session_id}` | Receive PCM frames; requires the configured token query parameter |
+| `WS` | `/ws/pcm/{session_id}?token=...` | Receive PCM frames; checks `API_TOKEN` in the query string |
 
-Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route currently reports application status; it is not a full database or external-provider readiness check.
+Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route returns `{"status":"ok"}` without checking the database or external providers. The public `/calls` and `/calls/{session_id}/turn` routes do not implement end-user authentication; CORS is not authentication. The administrative `/metrics` and `/dispositions` routes require `X-API-Key`, while the PCM WebSocket checks `API_TOKEN` as a query parameter.
 
 ### Start a text conversation
 
@@ -480,12 +482,13 @@ The evaluation framework is a development aid. Passing a test suite or judge sco
 | `MAX_HOLDS` | Maximum permitted holds | `1` |
 | `FRONTEND_ORIGINS` | Comma-separated browser origins allowed by backend CORS | `https://emi-due-reminder-agent.pages.dev` |
 
-The frontend additionally uses `VITE_API_BASE_URL` at build time to select the backend API origin. It is a public URL, not a secret.
+The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it separately in the Render service environment for the deployed frontend origin. The frontend additionally uses `VITE_API_BASE_URL` at build time to select the backend API origin. It is a public URL, not a secret.
 
 ## ⚠️ Current scope and limitations
 
-- The deployed and verified browser workflow is the **text simulator**.
-- Microphone and hands-free voice controls are not yet connected to a completed browser voice experience. Backend audio upload and PCM WebSocket components exist, but need separate end-to-end browser integration and validation.
+- The deployed and verified React browser workflow is the **text simulator**.
+- Call History and Escalations are currently placeholder pages; no live list data or case-management actions are wired to backend endpoints.
+- Backend audio upload, Groq Whisper transcription, PCM WebSocket transport and static voice UI assets exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
 - `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.
 - The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.
 - The current database schema is initialized with `create_all()`; a production migration strategy is still needed.

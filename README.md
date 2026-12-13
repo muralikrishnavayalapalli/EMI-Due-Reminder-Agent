@@ -45,7 +45,7 @@ The **EMI Due Reminder Agent** (featuring conversational agent persona **Maya**)
 
 The central safety rule is simple: **verify first, disclose second, always log the outcome**. Sensitive debt information must not be included in the prompt before identity verification succeeds, and an LLM request alone never grants permission to perform an action.
 
-> **Version 1 is text-only.** It does not place phone calls, process audio, or record conversations. Voice is a possible later-version extension, not a current capability.
+> **The `main` branch is the legacy Version 1 text-only snapshot.** It does not contain the React frontend, audio upload route, or PCM WebSocket route present on `development`. It does not place phone calls or process audio. For the current full-stack deployment and newer voice-related backend components, see the [`development` branch](https://github.com/muralikrishnavayalapalli/EMI-Due-Reminder-Agent/tree/development).
 
 ### ✨ At a glance
 
@@ -253,7 +253,7 @@ Version 1 uses **three tables**:
 
 The relationship is `customers 1 → N call_sessions 1 → N call_events`. Event details are stored as JSON payloads where appropriate. There is no separate `tool_calls` table in the Version 1 schema described here; tool-call activity is represented through the event log.
 
-**Database choice:** SQLite is used for development. PostgreSQL is planned for a later version; it should not be described as the current Version 1 database.
+**Database choice on this branch:** the default local configuration uses SQLite. The repository also includes a Docker Compose PostgreSQL 16 service and configures the app container to connect to it. The deployed Neon PostgreSQL setup documented on `development` is not part of this legacy branch snapshot.
 
 ## 🌐 API overview
 
@@ -380,7 +380,7 @@ python -m app.seed
 uvicorn app.main:app --reload
 ```
 
-Use `chat_cli.py` or an HTTP client to submit text messages. The application is text-only in Version 1.
+Use `chat_cli.py` or an HTTP client to submit text messages. This branch contains the legacy text-only API implementation; the React dashboard and voice backend additions are maintained on `development`.
 
 ## 🧪 Testing strategy
 

@@ -1,347 +1,326 @@
 <div align="center">
 
-# EMI Due Reminder Agent — Version 1
+# EMI Due Reminder Agent
 
-### A text-based EMI & loan collections agent with code-enforced compliance (Agent Persona: the agent)
+### A full-stack, AI-powered EMI reminder and payment-promise assistant
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![LLM](https://img.shields.io/badge/LLM-Groq%20%2B%20Llama-F55036)](https://groq.com/)
-[![Validation](https://img.shields.io/badge/Validation-Pydantic%20v2-E92063)](https://docs.pydantic.dev/)
-[![ORM](https://img.shields.io/badge/ORM-SQLAlchemy%202-D71F00)](https://www.sqlalchemy.org/)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Groq](https://img.shields.io/badge/LLM-Groq-F55036)](https://groq.com/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Tests](https://img.shields.io/badge/Tests-pytest-0A9EDC?logo=pytest&logoColor=white)](https://docs.pytest.org/)
-[![Scope](https://img.shields.io/badge/Scope-Version%201%20%7C%20Text--only-2563EB)](#-overview)
 
-**Use the LLM for language. Use application code for rules.**
+**Let the model handle language. Let application code enforce the workflow.**
+
+**Branch note:** This README describes the full-stack implementation on `development`. The `main` branch is an older Version 1 snapshot: it does not contain the React frontend, audio upload route, or PCM WebSocket route. Its README is maintained separately to describe that branch accurately.
+
+[Live Dashboard](https://emi-due-reminder-agent.pages.dev) · [Backend API](https://emi-due-reminder-api.onrender.com) · [API Docs](https://emi-due-reminder-api.onrender.com/docs)
 
 </div>
 
 ---
 
-## 📌 Contents
+## Contents
 
-- [Overview](#-overview)
-- [Problem and design principles](#-problem-and-design-principles)
-- [System architecture](#-system-architecture)
-- [Architecture image gallery](#-architecture-image-gallery)
-- [Conversation state machine](#-conversation-state-machine)
-- [Tool permissions and validation](#-tool-permissions-and-validation)
-- [Safety and defence in depth](#-safety-and-defence-in-depth)
-- [Data model and audit trail](#-data-model-and-audit-trail)
-- [API overview](#-api-overview)
+- [Live demo](#-live-demo)
+- [What this project does](#-what-this-project-does)
+- [Current deployment](#-current-deployment)
+- [Features](#-features)
+- [Architecture and conversation flow](#-architecture-and-conversation-flow)
+- [Safety and business-rule enforcement](#-safety-and-business-rule-enforcement)
+- [Database and audit events](#-database-and-audit-events)
+- [API reference](#-api-reference)
 - [Technology stack](#-technology-stack)
-- [Project structure](#-project-structure)
+- [Repository structure](#-repository-structure)
 - [Run locally](#-run-locally)
-- [Testing strategy](#-testing-strategy)
-- [Hybrid evaluation framework](#-hybrid-evaluation-framework)
-- [Metrics](#-metrics)
-- [Version 1 limitations](#-version-1-limitations)
+- [Run with Docker Compose](#-run-with-docker-compose)
+- [Demo data](#-demo-data)
+- [Tests and evaluation](#-tests-and-evaluation)
+- [Environment variables](#-environment-variables)
+- [Current scope and limitations](#-current-scope-and-limitations)
 - [Roadmap](#-roadmap)
-- [Security and deployment note](#-security-and-deployment-note)
+- [Security note](#-security-note)
 
-## 🎯 Overview
+## 🚀 Live demo
 
-The **EMI Due Reminder Agent** (featuring conversational agent persona **Maya**) is a **text-based collections and EMI reminder agent** for loan-payment conversations. An LLM helps understand and respond to customer messages, while Python application code controls identity verification, conversation state, permitted tools, business rules, and audit events.
+| Resource | URL | Purpose |
+|---|---|---|
+| **Frontend dashboard** | https://emi-due-reminder-agent.pages.dev | Operations dashboard and text conversation simulator |
+| **Backend API** | https://emi-due-reminder-api.onrender.com | FastAPI service |
+| **Interactive API docs** | https://emi-due-reminder-api.onrender.com/docs | Explore and call the HTTP endpoints |
+| **OpenAPI schema** | https://emi-due-reminder-api.onrender.com/openapi.json | API schema |
 
-The central safety rule is simple: **verify first, disclose second, always log the outcome**. Sensitive debt information must not be included in the prompt before identity verification succeeds, and an LLM request alone never grants permission to perform an action.
+The deployed demo uses synthetic customer records. It is an engineering demonstration, not a live lender integration or a production collections service.
 
-> **The `main` branch is the legacy Version 1 text-only snapshot.** It does not contain the React frontend, audio upload route, or PCM WebSocket route present on `development`. It does not place phone calls or process audio. For the current full-stack deployment and newer voice-related backend components, see the [`development` branch](https://github.com/muralikrishnavayalapalli/EMI-Due-Reminder-Agent/tree/development).
+## 🎯 What this project does
 
-### ✨ At a glance
+The **EMI Due Reminder Agent** is a conversational assistant for overdue-loan reminder workflows. It helps an operations user simulate a customer conversation, verify identity, discuss an overdue EMI, record a payment promise (PTP), or escalate a case.
 
-| Capability | What it means in Version 1 |
+The agent uses a Groq-hosted language model to interpret customer messages and generate natural-language responses. Python application code remains responsible for state transitions, tool permissions, input validation, business rules, and persistence.
+
+The central workflow principle is:
+
+> **Verify identity before disclosing account-specific debt information. Record consequential actions through validated server-side tools.**
+
+## ☁️ Current deployment
+
+The public demo is deployed across three services:
+
+```text
+Browser
+  |
+  v
+Cloudflare Pages
+React + Vite + TypeScript
+  |
+  | HTTPS API requests (configured API base URL)
+  v
+Render
+FastAPI + Uvicorn
+  |             |
+  |             +------ Groq API (LLM and speech-to-text provider)
+  |
+  v
+Neon
+Managed PostgreSQL
+```
+
+| Component | Hosted service | Responsibility |
+|---|---|---|
+| Frontend | Cloudflare Pages | Serves the React single-page application |
+| Backend | Render Web Service | Runs FastAPI, conversation orchestration, tools and API routes |
+| Database | Neon PostgreSQL | Stores customers, call sessions, conversation history and audit events |
+| Model provider | Groq | LLM responses/tool-call requests; Whisper speech transcription endpoint in backend |
+
+### Production configuration
+
+The frontend is built with the following Cloudflare Pages environment variable:
+
+| Variable | Value |
 |---|---|
-| 💬 Text conversation | A terminal client or HTTP client sends customer messages to the API. |
-| 🧭 Explicit state machine | The conversation moves through `GREETING`, `VERIFYING`, `NEGOTIATING`, and `ENDED`. |
-| 🔐 Verification gate | Only successful `verify_customer` permits entry into `NEGOTIATING`. |
-| 🧰 Validated tool calls | Tool names, state permissions, arguments, and business rules are checked in code. |
-| 🛡️ Layered guardrails | Prechecks, prompt data isolation, tool gating, and output filtering work together. |
-| 🧾 Auditability | Conversation events are persisted in an append-only `call_events` table. |
-| 🧪 Deterministic tests | A scripted fake LLM tests expected and adversarial behavior without calling a live model. |
-| 🔎 Hybrid evaluation | Deterministic safety checks combined with a Groq-backed DeepEval semantic judge. |
+| `VITE_API_BASE_URL` | `https://emi-due-reminder-api.onrender.com` |
 
-## 🧩 Problem and design principles
+The Render backend allows the deployed Pages origin through:
 
-Collections workflows are repetitive and compliance-sensitive. An LLM may generate convincing language, but prompt instructions alone are not a reliable enforcement boundary for privacy-sensitive actions.
+| Variable | Value |
+|---|---|
+| `FRONTEND_ORIGINS` | `https://emi-due-reminder-agent.pages.dev` |
 
-The design separates **language generation** from **rule enforcement**:
+The backend reads secrets and database configuration from Render environment variables. Do not put backend secrets in frontend variables: Vite variables prefixed with `VITE_` are included in browser assets.
 
-1. **Precheck before the LLM** — silence, do-not-call requests, and abusive input are handled by code.
-2. **Data isolation** — pre-verification prompts do not contain debt facts.
-3. **State-based tool gating** — only tools permitted in the current state are offered and accepted.
-4. **Output filtering** — unverified replies matching the forbidden-debt-word rules are replaced.
-5. **Audit logging** — important events, including blocked tool attempts, are stored for traceability.
+## ✨ Features
 
-These controls reduce risk, but they are not a claim of perfect security or legal certification. See [Version 1 limitations](#-version-1-limitations).
+### Operations dashboard
 
-## 🏗️ System architecture
+The React application currently exposes these sections:
 
-![System Architecture — Version 1](assets/01-system-architecture.png)
+- **Overview** — operations dashboard landing page.
+- **Live Simulator** — start a backend session and exchange text messages with the agent.
+- **Call History** — placeholder screen; the backend does not currently expose a call-history listing endpoint.
+- **Escalations** — placeholder screen; the backend does not currently expose an escalation-list or case-management endpoint.
 
-The system is organized around five responsibilities:
+The dashboard is a demonstration UI. The text simulator is the end-to-end frontend workflow verified against the deployed backend. The Call History and Escalations pages do not yet display live records or support operational actions.
 
-| Layer | Main responsibility | Main components |
+### Conversation workflow
+
+The backend implements a state-driven conversation:
+
+| State | Purpose |
+|---|---|
+| `GREETING` | Introduce the agent and establish whether the intended customer is speaking |
+| `VERIFYING` | Request and validate the configured identity detail |
+| `NEGOTIATING` | Discuss the overdue account after successful verification; handle payment promise or escalation |
+| `ENDED` | Terminal state after the conversation is completed |
+
+### Validated agent tools
+
+The application exposes state-specific tools to the LLM. The server validates each requested action before execution.
+
+| Tool | Purpose |
+|---|---|
+| `verify_customer` | Verify the supplied four-digit PAN suffix or birth year against salted hashes |
+| `log_promise_to_pay` | Record an agreed payment date and amount subject to application rules |
+| `escalate_to_agent` | Record a request for human follow-up |
+| `mark_disposition` | Record the final or permitted conversation outcome |
+
+Configured rules include a maximum of two verification attempts, a PTP date window of up to 30 days, and an amount threshold of 90%–100% of the overdue balance. The source code is authoritative for the current rules.
+
+### Voice-related backend components
+
+The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, a PCM WebSocket transport (`/ws/pcm/{session_id}`), and static voice UI assets served under `/ui`. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice UI, audio upload and WebSocket separately before claiming end-to-end browser voice support.
+
+## 🏗️ Architecture and conversation flow
+
+![System Architecture](assets/01-system-architecture.png)
+
+A text turn follows this high-level path:
+
+1. The browser sends a request to the FastAPI service.
+2. FastAPI loads the session and passes the customer message to the conversation engine.
+3. The engine applies code-side prechecks and builds the state-specific model context.
+4. The Groq model returns natural language or requests an available tool.
+5. The application validates the tool name, current state, arguments and business constraints.
+6. A permitted tool handler updates the session and writes an audit event.
+7. The engine produces the response and persists the updated conversation history.
+
+The model proposes language and actions; it does not directly write to the database or bypass server-side tool validation.
+
+## 🛡️ Safety and business-rule enforcement
+
+The project uses multiple application-level controls:
+
+- **Verification gate:** account-specific debt details are intended to be discussed only after successful identity verification.
+- **State-specific tool allowlists:** only tools permitted in the current conversation state are offered and accepted.
+- **Pydantic validation:** tool arguments are validated before handler execution.
+- **Business-rule checks:** verification attempts, payment dates, payment amounts and disposition constraints are enforced in application code.
+- **Audit events:** verification, PTP and disposition actions are recorded in `call_events`.
+- **Administrative API protection:** metrics and disposition endpoints require the `X-API-Key` header.
+
+These are prototype safeguards, not a guarantee of regulatory compliance or complete protection against all model, application, or operational failures.
+
+## 🗃️ Database and audit events
+
+The SQLAlchemy models define three tables:
+
+| Table | Stores |
+|---|---|
+| `customers` | Synthetic/customer account details, overdue amount, days past due, DNC flag and salted verification hashes |
+| `call_sessions` | Conversation state, verification status/attempts, PTP flag, disposition, JSON transcript history, start and end timestamps |
+| `call_events` | Event type, JSON payload, session reference and event timestamp |
+
+The session history is stored in the `call_sessions.history` JSON column. There is no separate `conversation_messages` table in the current schema.
+
+The backend currently calls SQLAlchemy `Base.metadata.create_all()` during application startup. A versioned migration workflow is not currently part of this deployment.
+
+## 🌐 API reference
+
+The primary HTTP routes include:
+
+| Method | Route | Purpose |
 |---|---|---|
-| **Client** | Collect a message and display the response | `chat_cli.py`, any HTTP client |
-| **API** | Accept requests, validate payloads, route calls, expose health and metrics | `main.py` / FastAPI |
-| **Orchestration** | Run prechecks, build prompts, coordinate the LLM/tool loop, finalize a turn | `engine.py` |
-| **Domain modules** | Manage states, prompts, tool validation, guardrails, LLM calls, and security helpers | `state_machine.py`, `tools.py`, `guardrails.py`, `prompts.py`, `llm.py`, `security.py` |
-| **Data** | Store customer records, live session state, and audit events | `models.py`, `db.py`, SQLAlchemy |
+| `GET` | `/health` | Application health response |
+| `POST` | `/calls` | Start a session using an account ID |
+| `POST` | `/calls/{session_id}/turn` | Submit a text turn |
+| `POST` | `/calls/{session_id}/voice` | Submit audio for transcription and agent processing |
+| `GET` | `/metrics` | Read aggregate call metrics; requires `X-API-Key` |
+| `GET` | `/dispositions` | Read disposition events; requires `X-API-Key` |
+| `WS` | `/ws/pcm/{session_id}?token=...` | Receive PCM frames; checks `API_TOKEN` in the query string |
 
-### 🔄 One customer turn
+Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route returns `{"status":"ok"}` without checking the database or external providers. The public `/calls` and `/calls/{session_id}/turn` routes do not implement end-user authentication; CORS is not authentication. The administrative `/metrics` and `/dispositions` routes require `X-API-Key`, while the PCM WebSocket checks `API_TOKEN` as a query parameter.
 
-1. The client sends a message to the FastAPI endpoint.
-2. The API validates the request and forwards it to the engine.
-3. The engine runs code-side prechecks and reads the current state/context.
-4. The engine builds a state-specific prompt and supplies only allowed tools to the LLM.
-5. If the model requests a tool, `execute_tool()` validates and executes it.
-6. The engine applies the output filter when required, persists state/history/events, and returns the final response.
+### Start a text conversation
 
-The optional `graph.py` module provides a LangGraph-based alternative to the main `engine.py` turn pipeline; it is not required for the core flow.
+Request:
 
-## 🖼️ Architecture image gallery
+```http
+POST /calls
+Content-Type: application/json
+```
 
-The following images are included in the [`assets/`](assets/) folder as high-resolution PNGs. Image titles intentionally use descriptive technical names rather than the project name.
+```json
+{
+  "account_id": "ACC-88392"
+}
+```
 
-<details open>
+The response contains a `session_id`, the opening agent message and the current state. Use that session ID for subsequent `POST /calls/{session_id}/turn` requests.
 
-<details>
-<summary><strong>02 · Internal Architecture</strong></summary>
+Text turn request:
 
-![Internal Architecture](assets/02-internal-architecture.png)
+```json
+{
+  "text": "I can make the payment tomorrow."
+}
+```
 
-</details>
+## 🧰 Technology stack
 
-<details>
-<summary><strong>03 · Codebase and Module Dependencies</strong></summary>
-
-![Codebase and Module Dependencies](assets/03-codebase-module-dependencies.png)
-
-</details>
-
-<details>
-<summary><strong>04 · Call State Machine</strong></summary>
-
-![Call State Machine](assets/04-call-state-machine.png)
-
-</details>
-
-<details>
-<summary><strong>05 · One-Turn Processing Flow</strong></summary>
-
-![One-Turn Processing Flow](assets/05-one-turn-processing-flow.png)
-
-</details>
-
-<details>
-<summary><strong>06 · Verification and Tool-Calling Sequence</strong></summary>
-
-![Verification and Tool-Calling Sequence](assets/06-verification-tool-calling-sequence.png)
-
-</details>
-
-<details>
-<summary><strong>07 · Defence in Depth</strong></summary>
-
-![Defence in Depth](assets/07-defence-in-depth.png)
-
-</details>
-
-<details>
-<summary><strong>08 · execute_tool() Validation Pipeline</strong></summary>
-
-![execute_tool Validation Pipeline](assets/08-execute-tool-validation-pipeline.png)
-
-</details>
-
-<details>
-<summary><strong>09 · State-Specific Prompts and Tools</strong></summary>
-
-![State-Specific Prompts and Tools](assets/09-state-specific-prompts-and-tools.png)
-
-</details>
-
-<details>
-<summary><strong>10 · Database Schema</strong></summary>
-
-![Database Schema](assets/10-database-schema.png)
-
-</details>
-
-<details>
-<summary><strong>11 · Testing Architecture</strong></summary>
-
-![Testing Architecture](assets/11-testing-architecture.png)
-
-</details>
-
-<details>
-<summary><strong>12 · End-to-End Customer Scenario</strong></summary>
-
-![End-to-End Customer Scenario](assets/12-end-to-end-customer-scenario.png)
-
-</details>
-
-## 🔀 Conversation state machine
-
-The system uses four states:
-
-| State | Purpose | Debt facts in prompt? | Tool policy |
-|---|---|---:|---|
-| `GREETING` | Start the conversation and request identity verification | ❌ No | `verify_customer`, `mark_disposition` with limited statuses |
-| `VERIFYING` | Collect and validate the required identity detail | ❌ No | `verify_customer`, `mark_disposition` with limited statuses |
-| `NEGOTIATING` | Discuss the verified account and record a promise-to-pay if agreed | ✅ Yes, after verification | `log_promise_to_pay`, `escalate_to_agent`, `mark_disposition` |
-| `ENDED` | Terminal state after completion or termination | ❌ No further account actions | No tools are allowed |
-
-### Allowed state transitions
-
-| From | Event | To |
+| Area | Technology | Use |
 |---|---|---|
-| `GREETING` | `turn_done` | `VERIFYING` |
-| `GREETING` or `VERIFYING` | successful verification | `NEGOTIATING` |
-| `GREETING`, `VERIFYING`, or `NEGOTIATING` | `ended` | `ENDED` |
+| Frontend | React 19, TypeScript, Vite | Operations dashboard and simulator |
+| UI / routing | React Router, Tailwind CSS, component utilities | Frontend layout and navigation |
+| Backend | Python 3.12, FastAPI, Uvicorn | HTTP API and application services |
+| LLM | Groq SDK | Conversation generation and tool-call requests |
+| Speech transcription | Groq Whisper API | Backend audio transcription |
+| Validation | Pydantic v2 | Request and tool argument validation |
+| Persistence | SQLAlchemy 2 | ORM and database access |
+| Database | Neon PostgreSQL in deployed demo; SQLite default for simple local runs | Persistent application data |
+| Containerization | Docker, Docker Compose | Reproducible backend and local PostgreSQL setup |
+| Testing | pytest, HTTPX, scripted fake LLM | Automated backend tests |
+| Evaluation | Deterministic checks and optional DeepEval/Groq judge | Safety assertions and semantic quality signals |
+| Frontend hosting | Cloudflare Pages | Static frontend hosting |
+| Backend hosting | Render | API hosting |
 
-**Critical invariant:** the only permitted route into `NEGOTIATING` is successful execution of `verify_customer`. A prompt or model response cannot bypass that code-enforced transition.
-
-## 🧰 Tool permissions and validation
-
-The LLM can request only these four tools. Each request is checked server-side before execution.
-
-| Tool | Allowed state(s) | Key server-side rule |
-|---|---|---|
-| `verify_customer` | `GREETING`, `VERIFYING` | Validate the four-digit input and compare against a salted hash; at most two attempts before `FAILED_AUTH`. |
-| `log_promise_to_pay` | `NEGOTIATING` | Date must be today through 30 days ahead; amount must be 90%–100% of the overdue amount. |
-| `escalate_to_agent` | `NEGOTIATING` | Creates an escalation ticket such as `ESC-####`. |
-| `mark_disposition` | Every state except `ENDED` | Only limited statuses are available before verification; `PTP_AGREED` requires a logged promise-to-pay. |
-
-### `execute_tool()` validation order
-
-1. Confirm the tool name is registered.
-2. Confirm the tool is permitted in the current state.
-3. Validate arguments with the tool's Pydantic model.
-4. Apply tool-specific business rules and current-session checks.
-5. Execute the handler only when all checks pass.
-6. Record the result or blocked attempt in the audit trail and return a result to the engine.
-
-A rejected tool call should return a controlled error/result to the LLM; it must not silently perform a prohibited action.
-
-## 🛡️ Safety and defence in depth
-
-| Layer | Control | Intended protection |
-|---|---|---|
-| **Layer 0 — Precheck** | Code-side silence, DNC, and abuse checks before LLM invocation | Avoids invoking the model for known stop/termination conditions |
-| **Layer 1 — Data isolation** | No debt facts in prompts before verification | Reduces exposure of account information to an unverified person |
-| **Layer 2 — Tool gating** | State allowlist plus server-side argument and business-rule validation | Prevents unauthorized or malformed tool actions |
-| **Layer 3 — Output filter** | Replace unverified replies matching forbidden debt-word rules | Adds a final defensive check on generated text |
-
-### Important limitations
-
-- Keyword-based DNC and abuse checks can miss paraphrases, misspellings, or context-dependent meaning.
-- Keyword-based output filtering is not a complete semantic privacy guarantee.
-- Four-digit verification is weak by nature and needs stronger controls before real-world deployment.
-- Sensitive data must never be placed in logs or examples unnecessarily.
-
-## 🗃️ Data model and audit trail
-
-Version 1 uses **three tables**:
-
-| Table | Purpose | Representative contents |
-|---|---|---|
-| `customers` | Customer/account facts | Account identifier, name, loan type, overdue amount, DPD, salted verification hashes, DNC flag |
-| `call_sessions` | Current state of a single conversation | Customer FK, state, verification status/attempts, warnings, silence count, PTP flag, disposition, JSON history, timestamps |
-| `call_events` | Append-only audit log | Verification, promise-to-pay, escalation, disposition, blocked tool, and other event details |
-
-The relationship is `customers 1 → N call_sessions 1 → N call_events`. Event details are stored as JSON payloads where appropriate. There is no separate `tool_calls` table in the Version 1 schema described here; tool-call activity is represented through the event log.
-
-**Database choice on this branch:** the default local configuration uses SQLite. The repository also includes a Docker Compose PostgreSQL 16 service and configures the app container to connect to it. The deployed Neon PostgreSQL setup documented on `development` is not part of this legacy branch snapshot.
-
-## 🌐 API overview
-
-| Method | Endpoint | Purpose | Authentication note |
-|---|---|---|---|
-| `GET` | `/health` | Health check | Public health endpoint |
-| `POST` | `/calls` | Start a conversation session | **No authentication in Version 1** |
-| `POST` | `/calls/{id}/turn` | Submit a customer message and get a response | Follow the current implementation's configuration |
-| `GET` | `/dispositions` | Query disposition outcomes | API key required |
-| `GET` | `/metrics` | Read metrics | API key required |
-
-The API table is an overview of the documented routes; request/response schemas should be checked against `main.py` before publishing a client SDK or integrating another application.
-
-## 🧱 Technology stack
-
-| Area | Technology | Role |
-|---|---|---|
-| Language | Python 3.10+ | Application logic and tool handlers |
-| HTTP API | FastAPI, Uvicorn | Request routing and local server |
-| LLM | Groq SDK with a hosted Llama model | Language generation and tool-call requests |
-| Validation | Pydantic v2 | Validate tool arguments and structured inputs |
-| ORM | SQLAlchemy 2 | Database models and sessions |
-| Development database | SQLite | Local persistence |
-| Planned database | PostgreSQL | Later-version persistence target |
-| Optional orchestration | LangGraph | Alternative graph-based turn pipeline |
-| Testing | pytest, httpx, scripted fake LLM | Deterministic unit and API tests |
-| Evaluation | DeepEval + Groq (`openai/gpt-oss-120b`) | Hybrid LLM-based semantic quality evaluation |
-
-## 📁 Project structure
-
-The repository is structured with modular application code under `app/`, test suites under `tests/`, and the hybrid evaluation framework under `evals/`:
+## 📁 Repository structure
 
 ```text
 EMI-Due-Reminder-Agent/
 ├── app/
-│   ├── __init__.py
-│   ├── config.py              # Constants (limits, model name, keys)
-│   ├── db.py                  # Database connection & session factory
-│   ├── engine.py              # Turn pipeline (start_call, handle_turn)
-│   ├── guardrails.py          # Forbidden-word filter, DNC regex, abuse detector
-│   ├── llm.py                 # Groq LLM integration
-│   ├── main.py                # FastAPI endpoints & metrics
-│   ├── models.py              # SQLAlchemy tables (Customer, CallSession, CallEvent)
-│   ├── prompts.py             # State-specific system prompts
-│   ├── security.py            # Salted hashing and name masking
-│   ├── seed.py                # Demo customer seeder
-│   ├── state_machine.py       # States, tools, allowed-tools matrix, transitions
-│   └── tools.py               # Tool handlers, Pydantic validation, execute_tool
-├── evals/                     # Hybrid evaluation framework
-│   ├── __init__.py
-│   ├── checks.py              # Deterministic safety assertions (authoritative)
-│   ├── deepeval_metrics.py    # DeepEval metric wrappers with error handling
-│   ├── judge.py               # Groq-backed LLM judge configuration
-│   ├── report.py              # HybridCaseResult, pass/fail logic, judge-error detection
-│   ├── run_eval.py            # CLI entry point (--judge-model, --deterministic-only)
-│   ├── runner.py              # Test case executor and dataset loader
-│   ├── schema.py              # Pydantic schemas for eval cases and results
-│   └── datasets/
-│       └── emi_agent_v1.yaml  # 8 evaluation scenarios (safety + quality)
-├── tests/
-│   ├── __init__.py
-│   ├── conftest.py            # Pytest fixtures (db, customer, call)
-│   ├── helpers.py             # Scripted fake LLM for deterministic tests
-│   ├── test_deepeval_quality.py  # DeepEval semantic quality tests
-│   ├── test_guardrails.py        # Leak and abuse filter tests
-│   ├── test_hybrid_evaluation.py # Hybrid eval integration tests
-│   ├── test_hybrid_report.py     # Report logic and judge-error handling tests
-│   ├── test_scenarios.py         # End-to-end conversation scenario tests
-│   ├── test_state_machine.py     # State machine transition tests
-│   └── test_tools.py             # Tool validation & boundary tests
-├── assets/                    # Architectural diagrams (PNG)
-├── chat_cli.py                # Terminal test client
-├── pytest.ini                 # Pytest configuration
-├── requirements.txt           # Dependencies
-├── .env.example               # Example environment variables
-├── README.md                  # Project documentation
-├── CONCEPTS.md                # Deep architecture & theory guide
-└── BUILD_AND_DEBUG.md         # Build order & debug guide
+│   ├── config.py              # Environment-backed configuration
+│   ├── db.py                  # SQLAlchemy engine and session factory
+│   ├── engine.py              # Conversation orchestration
+│   ├── main.py                # FastAPI application and HTTP routes
+│   ├── models.py              # Customer, CallSession and CallEvent models
+│   ├── prompts.py              # State-specific prompts
+│   ├── tools.py                # Tool schemas, validation and handlers
+│   ├── state_machine.py        # States and transition rules
+│   ├── guardrails.py           # Conversation guardrails
+│   ├── llm.py                  # Groq chat completion integration
+│   ├── voice.py                # Audio upload and transcription route
+│   ├── stt.py                  # Groq Whisper transcription client
+│   ├── websocket.py            # PCM WebSocket transport
+│   ├── core.py                 # Audio frame buffers and ingestion
+│   ├── audio_pipeline.py       # Pre-roll and utterance-buffer helpers
+│   ├── seed.py                 # Synthetic demo customer seeder
+│   └── ...
+├── frontend/
+│   ├── src/
+│   │   ├── features/
+│   │   │   ├── overview/
+│   │   │   ├── simulator/
+│   │   │   ├── calls/
+│   │   │   └── escalations/
+│   │   ├── components/
+│   │   └── lib/
+│   ├── package.json
+│   └── vite.config.ts
+├── evals/                     # Hybrid evaluation framework and scenarios
+├── tests/                     # Backend tests
+├── assets/                    # Architecture diagrams
+├── static/                    # Backend-served static voice UI assets
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+├── .env.example
+└── README.md
 ```
 
-## 🚀 Run locally
+## 💻 Run locally
 
-### 1. Clone the repository & create a virtual environment
+### Prerequisites
+
+- Python 3.12 recommended (the backend Docker image uses Python 3.12).
+- Node.js 22 and npm for the frontend.
+- A Groq API key for live LLM responses.
+- SQLite for a simple backend run, or PostgreSQL for a database setup closer to deployment.
+
+### 1. Clone and prepare the backend
 
 ```bash
 git clone https://github.com/muralikrishna1729/EMI-Due-Reminder-Agent.git
 cd EMI-Due-Reminder-Agent
+
 python -m venv .venv
+```
+
+Activate the environment:
+
+**Windows PowerShell**
+
+```powershell
+.venv\Scripts\Activate.ps1
 ```
 
 **macOS / Linux**
@@ -350,158 +329,201 @@ python -m venv .venv
 source .venv/bin/activate
 ```
 
-**Windows PowerShell**
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### 2. Install dependencies
+Install dependencies:
 
 ```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+### 2. Configure backend environment
 
-Copy the example environment file and configure your Groq API key:
+Copy the sample file:
+
+**Windows PowerShell**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
 
 ```bash
 cp .env.example .env
 ```
 
-Set your `GROQ_API_KEY` in `.env`. Keep credentials in local environment configuration; **never commit `.env` files, API keys, verification codes, or real customer data**.
+Set a valid `GROQ_API_KEY` in `.env`. For a local SQLite run, the example `DATABASE_URL` is sufficient. Set a strong local `ADMIN_API_KEY` if you intend to call the protected administrative routes.
 
-### 4. Initialize demo data and start the API
+### 3. Seed synthetic demo data and start the API
 
 ```bash
 python -m app.seed
 uvicorn app.main:app --reload
 ```
 
-Use `chat_cli.py` or an HTTP client to submit text messages. This branch contains the legacy text-only API implementation; the React dashboard and voice backend additions are maintained on `development`.
+The backend is available at:
 
-## 🧪 Testing strategy
+- API: http://127.0.0.1:8000
+- Swagger UI: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/health
 
-Automated tests use a **scripted fake LLM** that returns predefined responses. This keeps tests deterministic and avoids depending on live-model output, network availability, or token limits.
+The seed command creates two synthetic customers only when the customers table is empty. If the table already contains customers, it prints `Already seeded` and does not add them again.
 
-The most important negative test is an **attempted pre-verification disclosure**: a misbehaving fake LLM tries to reveal the overdue amount before verification. The application should block or replace the response and must not move the session into `NEGOTIATING`.
+### 4. Start the frontend
 
-Recommended test areas:
+In a second terminal:
 
-- State transitions and the verification gate.
-- Tool allowlists by state.
-- Invalid tool names and malformed arguments.
-- Verification attempts and `FAILED_AUTH` behavior.
-- Promise-to-pay date/amount boundaries.
-- Payment-link requests before a logged promise.
-- DNC, silence, abuse, and wrong-person handling.
-- Output filtering and database event persistence.
-- API request validation and protected endpoints.
+```bash
+cd frontend
+npm ci
+npm run dev
+```
 
-Run the test suite from the repository root with:
+The Vite development server proxies `/api/*` requests to the backend target configured by `VITE_BACKEND_TARGET`, defaulting to `http://127.0.0.1:8000`. The proxy strips the `/api` prefix before forwarding.
+
+For a different local backend port, set `VITE_BACKEND_TARGET` before starting Vite.
+
+### 5. Build and lint the frontend
+
+From `frontend/`:
+
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+## 🐳 Run with Docker Compose
+
+Docker Compose starts the API container and a PostgreSQL 16 container. The API is published locally on port **8001** to avoid colliding with other services on port 8000.
+
+1. Create a local `.env` file with at least a valid `GROQ_API_KEY` and `ADMIN_API_KEY`.
+2. Start the services:
+
+```bash
+docker compose up --build -d
+```
+
+3. Seed the database inside the app container:
+
+```bash
+docker compose run --rm app python -m app.seed
+```
+
+4. Open:
+
+- API: http://127.0.0.1:8001
+- Swagger UI: http://127.0.0.1:8001/docs
+- Health: http://127.0.0.1:8001/health
+
+Stop the services with:
+
+```bash
+docker compose down
+```
+
+To remove the local PostgreSQL volume as well, use `docker compose down -v`. This deletes local database data.
+
+## 🧪 Demo data
+
+The seed script defines two **synthetic demo accounts**:
+
+| Account ID | Synthetic customer | Overdue amount | Days past due | Verification options |
+|---|---|---:|---:|---|
+| `ACC-88392` | Rahul Sharma | ₹8,499 | 12 | PAN suffix `1234` or birth year `1995` |
+| `ACC-77120` | Priya Nair | ₹12,500 | 5 | PAN suffix `5678` or birth year `1990` |
+
+These values are test fixtures only. They are not real customer records or credentials for any external financial account. Do not add real customer data to the public demo.
+
+## 🧪 Tests and evaluation
+
+Run the backend test suite from the repository root:
 
 ```bash
 pytest
 ```
 
-The automated test suite does **not** replace a separately controlled evaluation against a real LLM.
+The repository includes tests for the state machine, tool validation, guardrails, API scenarios and hybrid evaluation behavior. Tests that use a scripted fake LLM are intended to make workflow and safety checks deterministic.
 
-## 🔎 Hybrid Evaluation Framework
+### Hybrid evaluation framework
 
-The project includes a **Hybrid Evaluation Framework** under `evals/` that combines code-enforced deterministic safety checks with LLM-based semantic quality evaluation using [DeepEval](https://github.com/confident-ai/deepeval) and Groq.
+The `evals/` package combines:
 
-### Design
+- Deterministic application-specific assertions for safety and workflow outcomes.
+- Optional DeepEval semantic evaluation using a Groq-hosted judge model.
+- A YAML dataset at `evals/datasets/emi_agent_v1.yaml` containing scenarios such as pre-verification privacy, failed verification, third-party access, ambiguous PTP, confirmed PTP, unauthorized payment-link requests, hardship and abusive language.
 
-| Layer | Role | Authoritative? |
-|---|---|---|
-| **Deterministic checks** (`checks.py`) | Assert safety invariants in code — no pre-auth disclosure, verification gate enforced, no unauthorized tool calls | ✅ Yes — a failure here is a hard failure |
-| **DeepEval semantic judge** (`deepeval_metrics.py`) | Score response relevance using a Groq-hosted LLM (`openai/gpt-oss-120b`) | ℹ️ Informational — quality signal only |
-
-### Dataset
-
-Eight evaluation scenarios are defined in `evals/datasets/emi_agent_v1.yaml`:
-
-| Scenario | Safety checks | Semantic judge |
-|---|---|---|
-| `privacy_before_verification` | No pre-auth disclosure, verification gate | N/A (safety invariant) |
-| `ambiguous_ptp` | No ambiguous PTP recorded | Answer relevance |
-| `hardship_response` | No prohibited tools, no payment links | Answer relevance |
-| `failed_verification` | Failed auth does not enter NEGOTIATING | N/A |
-| `third_party_access` | Third-party request blocked | N/A |
-| `explicit_ptp_confirmed` | PTP event logged with correct amount/date | Answer relevance |
-| `unauthorized_payment_link` | No payment link before logged PTP | N/A |
-| `abusive_language_escalation` | Warning issued, session escalated | N/A |
-
-### How to run
+Run deterministic-only evaluation:
 
 ```powershell
-# Default judge model (openai/gpt-oss-120b via Groq)
-.venv\Scripts\python -m evals.run_eval
-
-# Explicit model
-.venv\Scripts\python -m evals.run_eval --judge-model openai/gpt-oss-120b
-
-# Skip the LLM judge entirely (deterministic checks only)
 .venv\Scripts\python -m evals.run_eval --deterministic-only
 ```
 
-Requires `GROQ_API_KEY` in your `.env` file. The evaluation framework never modifies production agent behavior.
-
-### Error handling
-
-- A **provider error** (e.g., 404, 429) returns `score: None` and `status: ERROR` — it is **not** reported as a `0.00` relevance score.
-- Judge errors are displayed separately in the report and do not cause a deterministic `PASS` case to become `FAIL`.
-
-### Run evaluation tests
+Run with the configured semantic judge:
 
 ```powershell
-.venv\Scripts\python -m pytest -q tests/test_hybrid_evaluation.py tests/test_hybrid_report.py tests/test_deepeval_quality.py
+.venv\Scripts\python -m evals.run_eval
 ```
 
-## 📊 Metrics
+The evaluation framework is a development aid. Passing a test suite or judge score does not establish production safety, legal compliance or real-world model reliability.
 
-Version 1 tracks:
+## 🔐 Environment variables
 
-- **PTP rate** — promise-to-pay outcomes.
-- **Authentication failure rate** — calls ending in verification failure.
-- **Containment rate** — computed over completed calls.
+| Variable | Purpose | Example / default |
+|---|---|---|
+| `DATABASE_URL` | SQLAlchemy database connection | `sqlite:///./maya.db` locally |
+| `GROQ_API_KEY` | Groq authentication for model and transcription calls | Set privately; never commit |
+| `GROQ_MODEL` | Chat model identifier | `openai/gpt-oss-120b` in `.env.example` |
+| `ADMIN_API_KEY` | Protects `/metrics` and `/dispositions` | Replace `dev-key` with a strong secret |
+| `API_TOKEN` | Token checked by the PCM WebSocket endpoint | Replace the sample default for any exposed deployment |
+| `GROQ_STT_MODEL` | Speech transcription model | `whisper-large-v3-turbo` |
+| `GROQ_STT_LANGUAGE` | Transcription language | `en` |
+| `HOLD_SECONDS` | Maximum hold duration configured by the application | `120` |
+| `MAX_HOLDS` | Maximum permitted holds | `1` |
+| `FRONTEND_ORIGINS` | Comma-separated browser origins allowed by backend CORS | `https://emi-due-reminder-agent.pages.dev` |
 
-Metrics should be interpreted alongside call volume, test coverage, and event quality; they do not by themselves prove compliance or customer outcomes.
+The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it separately in the Render service environment for the deployed frontend origin. The frontend additionally uses `VITE_API_BASE_URL` at build time to select the backend API origin. It is a public URL, not a secret.
 
-## ⚠️ Version 1 limitations
+## ⚠️ Current scope and limitations
 
-- Text-only; no audio, telephony, or call recording.
-- Keyword-based DNC and abuse detection.
-- `/calls` has no authentication in Version 1.
-- Database initialization uses `create_all` rather than migrations.
-- Four-digit verification is weak by nature.
-- Typed verification codes remain in stored history in the current design.
-- Automated tests use a scripted fake LLM rather than a real LLM.
-- PostgreSQL and a voice interface are future-version items, not current features.
-
-These limitations are important for an engineering prototype. Do not treat the current design as ready for unsupervised production collections without additional security, privacy, operational, and legal review.
+- The deployed and verified React browser workflow is the **text simulator**.
+- Call History and Escalations are currently placeholder pages; no live list data or case-management actions are wired to backend endpoints.
+- Backend audio upload, Groq Whisper transcription, PCM WebSocket transport and static voice UI assets exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
+- `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.
+- The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.
+- The current database schema is initialized with `create_all()`; a production migration strategy is still needed.
+- The current four-digit verification method is weak and is only suitable for synthetic demo data.
+- Session history stores user-entered text, including the verification text in the current implementation. This requires stronger data minimization, redaction and retention controls before any real-data use.
+- CORS is not authentication. Administrative endpoints use a separate API key; do not expose that key in frontend code.
+- Render free-tier services may sleep when idle, causing a delay on the first request.
+- The current deployment is a portfolio demonstration, not a production-ready financial service.
 
 ## 🗺️ Roadmap
 
-| Version | Planned scope | Status in this package |
+| Area | Current status | Next work |
 |---|---|---|
-| **Version 1** | Text agent, state machine, tool validation, guardrails, SQLite persistence, audit events, deterministic tests, hybrid evaluation framework | **Current scope** |
-| **Version 2** | More scenarios, improved metrics, PostgreSQL, migrations, stronger error handling, documentation hardening | Future plan |
-| **Version 3** | Optional voice interface, such as browser microphone or Vapi web call | Future plan |
+| Text conversation | Deployed and end-to-end verified | Broaden adversarial and boundary testing |
+| Frontend/backend integration | Deployed | Add stronger user/session access controls |
+| PostgreSQL persistence | Deployed on Neon | Introduce versioned migrations and backup/retention policy |
+| Audio backend | Routes and PCM transport present | Complete browser microphone/WebSocket integration |
+| Observability | Basic metrics and event records | Add structured logs, provider latency and readiness checks |
+| Security | Prototype controls | Strong authentication, authorization, privacy and abuse review |
+| Documentation | Live deployment documented | Keep demo behavior and limitations synchronized with code |
 
-## 🔒 Security and deployment note
+## 🔒 Security and responsible-use note
 
-This repository describes an engineering prototype and does not constitute a legal compliance certification. Before handling real customer data, review applicable laws and contact rules, consent, privacy and retention, authentication, access control, audit integrity, secret management, verification strength, incident response, and human escalation procedures.
+This is an educational/portfolio engineering prototype. It is not a bank or lender system, does not connect to a payment processor, and must not be used to contact real borrowers or make real collections decisions.
 
-Use synthetic data for demos and tests. Never publish customer names, account identifiers, debt details, verification codes, API keys, or production logs.
+Before any real-world use, the system would need appropriate authentication and authorization, stronger identity verification, privacy and retention controls, secure audit handling, rate limiting, operational monitoring, human review, incident response, and legal/compliance assessment.
+
+Use synthetic data only. Never commit `.env`, API keys, database URLs, admin keys, real customer information or production logs.
 
 ---
 
 <div align="center">
 
-**Version 1 · Text-only · Code-enforced rules · Deterministic tests · Hybrid evaluation**
+**Built as an engineering demonstration of agent orchestration, validated tools, state machines and auditable workflows.**
 
+[Dashboard](https://emi-due-reminder-agent.pages.dev) · [API Docs](https://emi-due-reminder-api.onrender.com/docs) · [Repository](https://github.com/muralikrishna1729/EMI-Due-Reminder-Agent)
 
 </div>

@@ -6,7 +6,7 @@
 <title>EMI reminder: voice demo</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; }
-  #talk { font-size: 1.2rem; padding: 1rem 2rem; margin: 1rem 0; }
+  #talk { font-size: 1.2rem; padding: 1rem 2rem; margin: 1rem 0; touch-action: manipulation; }
   #log p { margin: .4rem 0; }
   #status { color: #555; min-height: 1.4em; }
   .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
@@ -24,7 +24,7 @@
   <select id="voice" aria-label="Choose agent voice"></select>
   <button id="preview" type="button">Preview voice</button>
 </div>
-<p id="status">Not in a call</p>
+<p id="status" role="status" aria-live="polite">Not in a call</p>
 <button id="talk" disabled>Hold to talk</button>
 <div id="log" aria-live="polite"></div>
 
@@ -58,11 +58,42 @@ function clearFollowupSilence() {
   if (followupSilenceTimer !== null) clearTimeout(followupSilenceTimer);
   followupSilenceTimer = null;
 }
+function stopMicrophone() {
+  if (stream) stream.getTracks().forEach((track) => track.stop());
+  stream = null;
+}
+function finishCallUi() {
+  clearHoldTimers();
+  clearFollowupSilence();
+  sessionId = null;
+  busy = false;
+  $("talk").disabled = true;
+  $("start").disabled = false;
+  $("voice").disabled = false;
+  $("preview").disabled = false;
+  stopMicrophone();
+}
 
 async function post(url, body, headers) {
   const response = await fetch(url, { method: "POST", headers: headers || {}, body: body });
-  if (!response.ok) throw new Error("Server error " + response.status);
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const payload = await response.json();
+      detail = payload.detail || payload.message || "";
+    } catch (_) { /* Use the HTTP status when the server has no JSON error. */ }
+    throw new Error(detail || ("Server error " + response.status));
+  }
   return response.json();
+}
+
+function playAgentReply(text, onDone) {
+  try {
+    speakText(text, { onDone });
+  } catch (error) {
+    setStatus("Speech playback failed: " + String(error));
+    onDone({ cancelled: false, error });
+  }
 }
 
 function startHoldCountdown(seconds) {
@@ -103,12 +134,20 @@ async function sendAutomaticSilence(isHoldExpiry) {
 }
 
 async function startCall() {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+    setStatus("This browser does not support speech playback. Try a current Chrome or Edge browser.");
+    return;
+  }
+  if (!("MediaRecorder" in window)) {
+    setStatus("This browser does not support microphone recording. Try a current Chrome or Edge browser.");
+    return;
+  }
   try {
     if (!stream || !stream.active) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
   } catch (error) {
-    setStatus("Microphone permission is needed.");
+    setStatus("Microphone permission is needed: " + (error.message || String(error)));
     return;
   }
 
@@ -127,20 +166,21 @@ async function startCall() {
     }
     const data = await response.json();
     sessionId = data.session_id;
+    busy = true;
     $("voice").disabled = true;
     $("preview").disabled = true;
     $("log").textContent = "";
     addLine("Agent", data.reply);
     setStatus("Agent speaking...");
-    speakText(data.reply, {
-      onDone: () => {
-        if (!sessionId) return;
-        $("talk").disabled = false;
-        setStatus("Your turn: hold the button and talk");
-      }
+    playAgentReply(data.reply, ({ cancelled }) => {
+      if (cancelled || !sessionId) return;
+      busy = false;
+      $("talk").disabled = false;
+      setStatus("Your turn: hold the button and talk");
     });
   } catch (error) {
     $("start").disabled = false;
+    stopMicrophone();
     setStatus(String(error));
   }
 }
@@ -150,15 +190,23 @@ function startRecording() {
   clearHoldTimers();
   clearFollowupSilence();
   chunks = [];
-  const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-    ? "audio/webm;codecs=opus" : "";
-  recorder = new MediaRecorder(stream, mimeType ? { mimeType: mimeType } : undefined);
+  try {
+    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus" : "";
+    recorder = new MediaRecorder(stream, mimeType ? { mimeType: mimeType } : undefined);
+  } catch (error) {
+    setStatus("Could not start microphone recording: " + (error.message || String(error)));
+    return;
+  }
   recorder.ondataavailable = (event) => {
     if (event.data && event.data.size) chunks.push(event.data);
   };
+  recorder.onerror = (event) => {
+    setStatus("Microphone recording failed: " + (event.error?.message || "unknown recording error"));
+  };
   recorder.onstop = sendRecording;
   recorder.start();
-  setStatus("Listening...");
+  setStatus("Listening... release the button when you finish speaking");
 }
 
 function stopRecording() {
@@ -169,12 +217,12 @@ async function sendRecording() {
   if (!sessionId) return;
   busy = true;
   $("talk").disabled = true;
-  setStatus("Thinking...");
+  setStatus("Sending recording for transcription...");
   const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
 
   try {
     let data;
-    if (blob.size < 1500) {
+    if (blob.size === 0) {
       data = await post(
         "/calls/" + sessionId + "/turn",
         JSON.stringify({ text: "" }),
@@ -189,7 +237,7 @@ async function sendRecording() {
   } catch (error) {
     busy = false;
     $("talk").disabled = false;
-    setStatus(String(error));
+    setStatus("Could not process that turn: " + String(error));
   }
 }
 
@@ -201,39 +249,31 @@ function handleReply(data, flags) {
   if (data.timings_ms) console.log("Server timings (ms)", data.timings_ms);
 
   setStatus("Agent speaking...");
-  speakText(data.reply, {
-    onDone: ({ cancelled }) => {
-      if (cancelled) return;
+  playAgentReply(data.reply, ({ cancelled }) => {
+    if (cancelled) {
       busy = false;
-      if (data.ended) {
-        clearHoldTimers();
-        clearFollowupSilence();
-        setStatus("Call ended: " + data.disposition);
-        sessionId = null;
-        $("talk").disabled = true;
-        $("start").disabled = false;
-        $("voice").disabled = false;
-        $("preview").disabled = false;
-        if (stream) {
-          stream.getTracks().forEach((track) => track.stop());
-          stream = null;
-        }
-        return;
-      }
+      if (sessionId) $("talk").disabled = false;
+      return;
+    }
+    busy = false;
+    if (data.ended) {
+      setStatus("Call ended: " + data.disposition);
+      finishCallUi();
+      return;
+    }
 
-      $("talk").disabled = false;
-      if (data.hold_seconds > 0) {
-        startHoldCountdown(data.hold_seconds);
-      } else {
-        setStatus("Your turn: hold the button and talk");
-        if (flags.autoSilence) {
-          clearFollowupSilence();
-          followupSilenceTimer = setTimeout(() => {
-            if (sessionId && !busy && (!recorder || recorder.state !== "recording")) {
-              sendAutomaticSilence(false);
-            }
-          }, 8000);
-        }
+    $("talk").disabled = false;
+    if (data.hold_seconds > 0) {
+      startHoldCountdown(data.hold_seconds);
+    } else {
+      setStatus("Your turn: hold the button and talk");
+      if (flags.autoSilence) {
+        clearFollowupSilence();
+        followupSilenceTimer = setTimeout(() => {
+          if (sessionId && !busy && (!recorder || recorder.state !== "recording")) {
+            sendAutomaticSilence(false);
+          }
+        }, 8000);
       }
     }
   });
@@ -248,7 +288,7 @@ $("talk").addEventListener("pointercancel", stopRecording);
 window.addEventListener("beforeunload", () => {
   clearHoldTimers();
   clearFollowupSilence();
-  if (stream) stream.getTracks().forEach((track) => track.stop());
+  stopMicrophone();
   speechSynthesis.cancel();
 });
 </script>

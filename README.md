@@ -14,7 +14,7 @@
 
 **Let the model handle language. Let application code enforce the workflow.**
 
-**Branch note:** This README describes the full-stack implementation on `development`. The `main` branch is an older Version 1 snapshot: it does not contain the React frontend, audio upload route, or PCM WebSocket route. Its README is maintained separately to describe that branch accurately.
+**Main branch status:** The full-stack implementation from `development` has now been consolidated into `main`. This branch includes the React frontend, FastAPI backend, audio upload route, and PCM WebSocket route. The `development` branch remains available as the source branch/history.
 
 [Live Dashboard](https://emi-due-reminder-agent.pages.dev) · [Backend API](https://emi-due-reminder-api.onrender.com) · [API Docs](https://emi-due-reminder-api.onrender.com/docs)
 

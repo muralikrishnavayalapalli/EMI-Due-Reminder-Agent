@@ -21,7 +21,7 @@ export function HandsFreeVoice({ disabled, onAudioTurn }: HandsFreeVoiceProps) {
   useEffect(() => { callbackRef.current = onAudioTurn }, [onAudioTurn])
 
   useEffect(() => {
-    if (!enabled || disabled) return
+    if (!enabled) return
 
     let stream: MediaStream | null = null
     let context: AudioContext | null = null
@@ -145,7 +145,7 @@ export function HandsFreeVoice({ disabled, onAudioTurn }: HandsFreeVoiceProps) {
       if (context) void context.close()
       window.speechSynthesis?.cancel()
     }
-  }, [enabled, disabled])
+  }, [enabled])
 
   return (
     <div className="hands-free-control">

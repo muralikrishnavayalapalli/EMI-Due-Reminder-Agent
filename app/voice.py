@@ -1,7 +1,7 @@
 import logging
 import time
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app import config
@@ -21,32 +21,11 @@ def transcribe(*args, **kwargs):
     return stt_transcribe(*args, **kwargs)
 
 
-def _mark_interrupted_reply(session: CallSession, interrupt_at: int) -> None:
-    """Truncate stored assistant text to the estimated portion heard before interruption."""
-    if interrupt_at <= 0:
-        return
-    history = list(session.history or [])
-    if not history or history[-1].get("role") != "assistant":
-        return
-
-    last = dict(history[-1])
-    content = str(last.get("content") or "")
-    if not content:
-        return
-
-    cut_at = min(max(int(interrupt_at), 0), len(content))
-    heard = content[:cut_at].rsplit(" ", 1)[0].strip()
-    if not heard:
-        heard = content[:cut_at].strip()
-    last["content"] = f"{heard} [interrupted by customer]".strip()
-    session.history = history[:-1] + [last]
-
 
 @router.post("/calls/{session_id}/voice")
 def voice_turn(
     session_id: str,
     audio: UploadFile = File(...),
-    interrupt_at: int = Form(0),
     db: Session = Depends(get_db),
 ):
     """Process one completed browser recording as a single conversational turn."""
@@ -72,11 +51,6 @@ def voice_turn(
         logger.warning("speech-to-text failed: %r", exc)
         raise HTTPException(502, "Speech-to-text failed")
     t1 = time.perf_counter()
-
-    # Keep compatibility with callers that report an estimated interruption point.
-    _mark_interrupted_reply(session, interrupt_at)
-    if interrupt_at > 0:
-        db.commit()
 
     result = handle_turn(db, session, normalize_transcript(heard))
     t2 = time.perf_counter()

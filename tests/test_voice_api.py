@@ -56,6 +56,8 @@ def test_short_nonempty_audio_is_sent_to_stt(client, monkeypatch):
     response = send(client, start(client), audio=b"tiny")
     assert response.status_code == 200
     assert response.json()["heard"] == "yes"
+    assert response.json()["customer_text"] == "yes"
+    assert "timings_ms" in response.json()
     assert received == {"data": b"tiny", "filename": "a.webm"}
 
 

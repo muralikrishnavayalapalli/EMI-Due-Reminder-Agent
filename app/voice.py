@@ -52,10 +52,12 @@ def voice_turn(
         raise HTTPException(502, "Speech-to-text failed")
     t1 = time.perf_counter()
 
-    result = handle_turn(db, session, normalize_transcript(heard))
+    customer_text = normalize_transcript(heard)
+    result = handle_turn(db, session, customer_text)
     t2 = time.perf_counter()
     return {
         "heard": heard,
+        "customer_text": customer_text,
         "reply": result.reply,
         "state": result.state,
         "ended": result.ended,

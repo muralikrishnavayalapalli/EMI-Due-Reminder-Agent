@@ -46,6 +46,7 @@ describe('simulator API', () => {
     const result = await submitAudioTurn('session-1', new Blob(['audio-data'], { type: 'audio/webm' }))
     expect(result).toEqual({
       heard: 'I can pay tomorrow',
+      customer_text: 'I can pay tomorrow',
       reply: 'Thank you. I will note that.',
       state: 'NEGOTIATING',
       ended: false,

@@ -21,6 +21,7 @@ export function useSimulator() {
   const [holdSeconds, setHoldSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [uncertainty, setUncertainty] = useState<SessionUncertainty>(null)
+  const [lastAudioResponseJson, setLastAudioResponseJson] = useState<Record<string, unknown> | null>(null)
 
   const createMutation = useMutation({ mutationFn: startConversation, retry: false })
   const turnMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => submitTextTurn(id, text), retry: false })
@@ -84,10 +85,11 @@ export function useSimulator() {
 
   const sendAudioTurn = useCallback(async (audio: Blob): Promise<string | null> => {
     if (!audio.size || !sessionId || status !== 'active' || uncertainty || turnLock.current || turnMutation.isPending || audioMutation.isPending) return null
-    turnLock.current = true; setError(null); setHoldSeconds(0)
+    turnLock.current = true; setError(null); setHoldSeconds(0); setLastAudioResponseJson(null)
     try {
       const result = await audioMutation.mutateAsync({ id: sessionId, audio })
-      if (result.heard.trim()) setMessages((current) => [...current, message('customer', result.heard)])
+      setLastAudioResponseJson(result.responseJson)
+      if (result.heard.trim()) setMessages((current) => [...current, message('stt', result.heard), message('customer', result.heard)])
       setMessages((current) => [...current, message('agent', result.reply)])
       setAgentState(result.state); setHoldSeconds(result.holdSeconds); setDisposition(result.disposition)
       if (result.ended) setStatus('completed')
@@ -104,7 +106,7 @@ export function useSimulator() {
   const startFreshSession = () => { setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null); setDisposition(null); setHoldSeconds(0) }
 
   return {
-    accountId, setAccountId, sessionId, agentState, messages, status, disposition, holdSeconds, error, uncertainty,
+    accountId, setAccountId, sessionId, agentState, messages, status, disposition, holdSeconds, error, uncertainty, lastAudioResponseJson,
     startSession, sendMessage, sendAudioTurn, acknowledgeUncertainSession, startFreshSession,
     isCreating: createMutation.isPending, isSending: turnMutation.isPending || audioMutation.isPending,
   }

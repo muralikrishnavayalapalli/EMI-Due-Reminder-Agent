@@ -89,7 +89,7 @@ export function useSimulator() {
     try {
       const result = await audioMutation.mutateAsync({ id: sessionId, audio })
       setLastAudioResponseJson(result.responseJson)
-      if (result.heard.trim()) setMessages((current) => [...current, message('stt', result.heard), message('customer', result.heard)])
+      if (result.heard.trim()) setMessages((current) => [...current, message('stt', result.heard), message('customer', result.customer_text)])
       setMessages((current) => [...current, message('agent', result.reply)])
       setAgentState(result.state); setHoldSeconds(result.holdSeconds); setDisposition(result.disposition)
       if (result.ended) setStatus('completed')

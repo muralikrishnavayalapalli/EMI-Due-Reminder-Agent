@@ -40,6 +40,8 @@ export async function submitTextTurn(sessionId: string, text: string): Promise<T
 
 export interface AudioTurnResponse extends TextTurnResponse {
   heard: string
+  timings_ms: { stt: number; agent: number }
+  responseJson: Record<string, unknown>
 }
 
 export async function submitAudioTurn(sessionId: string, audio: Blob): Promise<AudioTurnResponse> {
@@ -66,7 +68,7 @@ export async function submitAudioTurn(sessionId: string, audio: Blob): Promise<A
     if (!isAudioTurnResponse(payload)) {
       throw new SimulatorApiError('uncertain', 'The server returned an incomplete audio response.')
     }
-    return { ...mapTurn(payload), heard: payload.heard }
+    return { ...mapTurn(payload), heard: payload.heard, timings_ms: payload.timings_ms, responseJson: payload }
   } catch (error) {
     if (error instanceof SimulatorApiError) throw error
     throw new SimulatorApiError('uncertain', 'The audio request failed before the server response could be confirmed.')
@@ -144,6 +146,7 @@ function isTextTurnResponse(value: unknown): value is {
 
 function isAudioTurnResponse(value: unknown): value is {
   heard: string
+  timings_ms: { stt: number; agent: number }
   reply: string
   state: AgentState
   ended: boolean
@@ -152,6 +155,8 @@ function isAudioTurnResponse(value: unknown): value is {
 } {
   return isRecord(value) &&
     typeof value.heard === 'string' &&
+    isRecord(value.timings_ms) && typeof value.timings_ms.stt === 'number' && Number.isFinite(value.timings_ms.stt) &&
+    typeof value.timings_ms.agent === 'number' && Number.isFinite(value.timings_ms.agent) &&
     typeof value.reply === 'string' &&
     isAgentState(value.state) &&
     typeof value.ended === 'boolean' &&

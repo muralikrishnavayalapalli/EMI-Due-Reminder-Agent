@@ -1,4 +1,5 @@
 import hmac
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, Header, HTTPException
@@ -20,6 +21,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+logger = logging.getLogger(__name__)
 app = FastAPI(title="EMI Due Reminder Agent")
 app.add_middleware(
     CORSMiddleware,
@@ -47,7 +49,12 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
         raise HTTPException(404, "Unknown Account")
     if customer.do_not_call:
         raise HTTPException(403, "Customer is on the do-not-call list")
-    session, opening = start_call(db, customer)
+    try:
+        session, opening = start_call(db, customer)
+    except Exception:
+        logger.exception("Failed to create call session for account_id=%s", account_id)
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not start the call session")
     return {"session_id": session.id, "reply": opening, "state": session.state}
 
 

@@ -10,6 +10,7 @@ function message(role: TranscriptMessage['role'], text: string, status: Transcri
 }
 
 export function useSimulator() {
+  const hydrated = useRef(false)
   const creationLock = useRef(false)
   const turnLock = useRef(false)
   const [accountId, setAccountId] = useState('')
@@ -27,6 +28,33 @@ export function useSimulator() {
   const turnMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => submitTextTurn(id, text), retry: false })
   const audioMutation = useMutation({ mutationFn: ({ id, audio }: { id: string; audio: Blob }) => submitAudioTurn(id, audio), retry: false })
   const activeOrUncertain = status === 'active' || uncertainty !== null
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('emi-simulator-session')
+      if (saved) {
+        const snapshot = JSON.parse(saved) as {
+          accountId?: string; sessionId?: string | null; agentState?: AgentState | null;
+          messages?: TranscriptMessage[]; status?: SessionStatus; disposition?: string | null;
+          holdSeconds?: number; uncertainty?: SessionUncertainty
+        }
+        if (snapshot.accountId) setAccountId(snapshot.accountId)
+        if (snapshot.sessionId) setSessionId(snapshot.sessionId)
+        if (snapshot.agentState) setAgentState(snapshot.agentState)
+        if (Array.isArray(snapshot.messages)) setMessages(snapshot.messages)
+        if (snapshot.status === 'active' || snapshot.status === 'completed') setStatus(snapshot.status)
+        if (snapshot.disposition !== undefined) setDisposition(snapshot.disposition)
+        if (typeof snapshot.holdSeconds === 'number') setHoldSeconds(snapshot.holdSeconds)
+        if (snapshot.uncertainty) setUncertainty(snapshot.uncertainty)
+      }
+    } catch { sessionStorage.removeItem('emi-simulator-session') }
+    hydrated.current = true
+  }, [])
+
+  useEffect(() => {
+    if (!hydrated.current) return
+    sessionStorage.setItem('emi-simulator-session', JSON.stringify({ accountId, sessionId, agentState, messages, status, disposition, holdSeconds, uncertainty }))
+  }, [accountId, sessionId, agentState, messages, status, disposition, holdSeconds, uncertainty])
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (activeOrUncertain) event.preventDefault() }

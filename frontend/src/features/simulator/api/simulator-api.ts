@@ -150,7 +150,14 @@ function isAudioTurnResponse(value: unknown): value is {
   disposition: string | null
   hold_seconds: number
 } {
-  return isTextTurnResponse(value) && isRecord(value) && typeof value.heard === 'string'
+  return isRecord(value) &&
+    typeof value.heard === 'string' &&
+    typeof value.reply === 'string' &&
+    isAgentState(value.state) &&
+    typeof value.ended === 'boolean' &&
+    (typeof value.disposition === 'string' || value.disposition === null) &&
+    typeof value.hold_seconds === 'number' &&
+    Number.isFinite(value.hold_seconds)
 }
 
 function mapTurn(payload: {

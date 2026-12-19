@@ -16,6 +16,7 @@ export function HandsFreeVoice({ disabled, onAudioTurn }: HandsFreeVoiceProps) {
   const [enabled, setEnabled] = useState(false)
   const [status, setStatus] = useState('Hands-free voice is off')
   const callbackRef = useRef(onAudioTurn)
+  const submitLock = useRef(false)
 
   useEffect(() => { callbackRef.current = onAudioTurn }, [onAudioTurn])
 
@@ -69,11 +70,12 @@ export function HandsFreeVoice({ disabled, onAudioTurn }: HandsFreeVoiceProps) {
         recorder.onerror = () => setStatus('Microphone recording failed')
         recorder.onstop = async () => {
           const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' })
-          if (blob.size < 1000 || stopped) {
+          if (blob.size < 1000 || stopped || submitLock.current) {
             setStatus('Listening hands-free…')
             return
           }
           processing = true
+          submitLock.current = true
           setStatus('Sending speech to the agent…')
           try {
             const reply = await callbackRef.current(blob)
@@ -84,6 +86,7 @@ export function HandsFreeVoice({ disabled, onAudioTurn }: HandsFreeVoiceProps) {
           } catch {
             setStatus('Voice turn failed. Check the dashboard error and try again.')
           } finally {
+            submitLock.current = false
             processing = false
             speechSince = 0
             if (!stopped) setStatus('Listening hands-free…')

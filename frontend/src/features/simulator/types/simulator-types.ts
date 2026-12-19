@@ -16,7 +16,7 @@ export interface TextTurnResponse {
 
 export interface TranscriptMessage {
   id: string
-  role: 'agent' | 'customer'
+  role: 'agent' | 'customer' | 'stt'
   text: string
   createdAt: string
   status?: 'confirmed' | 'unconfirmed'

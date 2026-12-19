@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SimulatorApiError, startConversation, submitTextTurn } from '../api/simulator-api'
+import { SimulatorApiError, startConversation, submitAudioTurn, submitTextTurn } from '../api/simulator-api'
 import type { AgentState, SessionUncertainty, TranscriptMessage } from '../types/simulator-types'
 
 type SessionStatus = 'idle' | 'active' | 'completed'
@@ -24,6 +24,7 @@ export function useSimulator() {
 
   const createMutation = useMutation({ mutationFn: startConversation, retry: false })
   const turnMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => submitTextTurn(id, text), retry: false })
+  const audioMutation = useMutation({ mutationFn: ({ id, audio }: { id: string; audio: Blob }) => submitAudioTurn(id, audio), retry: false })
   const activeOrUncertain = status === 'active' || uncertainty !== null
 
   useEffect(() => {
@@ -37,9 +38,7 @@ export function useSimulator() {
       const target = event.target
       if (!activeOrUncertain || !(target instanceof Element)) return
       const link = target.closest('a[href]')
-      if (link && !window.confirm('Leave this active session? The backend session will remain active.')) {
-        event.preventDefault()
-      }
+      if (link && !window.confirm('Leave this active session? The backend session will remain active.')) event.preventDefault()
     }
     document.addEventListener('click', confirmNavigation, true)
     return () => document.removeEventListener('click', confirmNavigation, true)
@@ -62,7 +61,7 @@ export function useSimulator() {
 
   const sendMessage = useCallback(async (text: string) => {
     const trimmed = text.trim()
-    if (!trimmed || !sessionId || status !== 'active' || uncertainty || turnLock.current || turnMutation.isPending) return false
+    if (!trimmed || !sessionId || status !== 'active' || uncertainty || turnLock.current || turnMutation.isPending || audioMutation.isPending) return false
     turnLock.current = true; setError(null); setHoldSeconds(0)
     const customerMessage = message('customer', trimmed)
     setMessages((current) => [...current, customerMessage])
@@ -81,10 +80,32 @@ export function useSimulator() {
       }
       return false
     } finally { turnLock.current = false }
-  }, [sessionId, status, uncertainty, turnMutation])
+  }, [sessionId, status, uncertainty, turnMutation, audioMutation])
+
+  const sendAudioTurn = useCallback(async (audio: Blob): Promise<string | null> => {
+    if (!audio.size || !sessionId || status !== 'active' || uncertainty || turnLock.current || turnMutation.isPending || audioMutation.isPending) return null
+    turnLock.current = true; setError(null); setHoldSeconds(0)
+    try {
+      const result = await audioMutation.mutateAsync({ id: sessionId, audio })
+      if (result.heard.trim()) setMessages((current) => [...current, message('customer', result.heard)])
+      setMessages((current) => [...current, message('agent', result.reply)])
+      setAgentState(result.state); setHoldSeconds(result.holdSeconds); setDisposition(result.disposition)
+      if (result.ended) setStatus('completed')
+      return result.reply
+    } catch (caught) {
+      const apiError = caught as SimulatorApiError
+      setError(apiError.message)
+      if (apiError.kind === 'uncertain') setUncertainty('turn')
+      return null
+    } finally { turnLock.current = false }
+  }, [sessionId, status, uncertainty, turnMutation, audioMutation])
 
   const acknowledgeUncertainSession = () => { setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null) }
   const startFreshSession = () => { setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null); setDisposition(null); setHoldSeconds(0) }
 
-  return { accountId, setAccountId, agentState, messages, status, disposition, holdSeconds, error, uncertainty, startSession, sendMessage, acknowledgeUncertainSession, startFreshSession, isCreating: createMutation.isPending, isSending: turnMutation.isPending }
+  return {
+    accountId, setAccountId, sessionId, agentState, messages, status, disposition, holdSeconds, error, uncertainty,
+    startSession, sendMessage, sendAudioTurn, acknowledgeUncertainSession, startFreshSession,
+    isCreating: createMutation.isPending, isSending: turnMutation.isPending || audioMutation.isPending,
+  }
 }

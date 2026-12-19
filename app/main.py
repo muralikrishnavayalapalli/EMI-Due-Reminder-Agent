@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,7 +12,6 @@ from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
 from app.voice import router as voice_router
-from app.websocket import websocket_router
 
 
 @asynccontextmanager
@@ -111,5 +109,3 @@ def dispositions(db: Session = Depends(get_db)):
 
 
 app.include_router(voice_router)
-app.include_router(websocket_router)
-app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")

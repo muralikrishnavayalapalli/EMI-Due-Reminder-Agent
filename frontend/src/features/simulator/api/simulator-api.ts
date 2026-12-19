@@ -25,11 +25,7 @@ export async function startConversation(accountId: string): Promise<StartConvers
     throw new SimulatorApiError('uncertain', 'The server returned an incomplete session response.')
   }
 
-  return {
-    sessionId: payload.session_id,
-    reply: payload.reply,
-    state: payload.state,
-  }
+  return { sessionId: payload.session_id, reply: payload.reply, state: payload.state }
 }
 
 export async function submitTextTurn(sessionId: string, text: string): Promise<TextTurnResponse> {
@@ -39,12 +35,43 @@ export async function submitTextTurn(sessionId: string, text: string): Promise<T
     throw new SimulatorApiError('uncertain', 'The server returned an incomplete turn response.')
   }
 
-  return {
-    reply: payload.reply,
-    state: payload.state,
-    ended: payload.ended,
-    disposition: payload.disposition,
-    holdSeconds: payload.hold_seconds,
+  return mapTurn(payload)
+}
+
+export interface AudioTurnResponse extends TextTurnResponse {
+  heard: string
+}
+
+export async function submitAudioTurn(sessionId: string, audio: Blob): Promise<AudioTurnResponse> {
+  const controller = new AbortController()
+  const timeout = globalThis.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const form = new FormData()
+  form.append('audio', audio, 'hands-free.webm')
+
+  try {
+    const response = await fetch(apiUrl(`/calls/${encodeURIComponent(sessionId)}/voice`), {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    })
+    const payload = await readJson(response)
+    if (!response.ok) {
+      const message = getErrorMessage(payload, response.status)
+      throw new SimulatorApiError(
+        response.status >= 400 && response.status < 500 ? 'validation' : 'uncertain',
+        message,
+        response.status,
+      )
+    }
+    if (!isAudioTurnResponse(payload)) {
+      throw new SimulatorApiError('uncertain', 'The server returned an incomplete audio response.')
+    }
+    return { ...mapTurn(payload), heard: payload.heard }
+  } catch (error) {
+    if (error instanceof SimulatorApiError) throw error
+    throw new SimulatorApiError('uncertain', 'The audio request failed before the server response could be confirmed.')
+  } finally {
+    globalThis.clearTimeout(timeout)
   }
 }
 
@@ -68,16 +95,10 @@ async function post(path: string, body: Record<string, string>): Promise<unknown
       }
       throw new SimulatorApiError('uncertain', message, response.status)
     }
-
     return payload
   } catch (error) {
-    if (error instanceof SimulatorApiError) {
-      throw error
-    }
-    throw new SimulatorApiError(
-      'uncertain',
-      'The connection was interrupted before the server response could be confirmed.',
-    )
+    if (error instanceof SimulatorApiError) throw error
+    throw new SimulatorApiError('uncertain', 'The connection was interrupted before the server response could be confirmed.')
   } finally {
     globalThis.clearTimeout(timeout)
   }
@@ -96,12 +117,8 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 function getErrorMessage(payload: unknown, status: number): string {
-  if (isRecord(payload) && typeof payload.detail === 'string') {
-    return payload.detail
-  }
-  return status >= 500
-    ? 'The service could not confirm the request outcome.'
-    : 'The request could not be completed.'
+  if (isRecord(payload) && typeof payload.detail === 'string') return payload.detail
+  return status >= 500 ? 'The service could not confirm the request outcome.' : 'The request could not be completed.'
 }
 
 function isStartConversationResponse(value: unknown): value is {
@@ -109,13 +126,8 @@ function isStartConversationResponse(value: unknown): value is {
   reply: string
   state: AgentState
 } {
-  return (
-    isRecord(value) &&
-    typeof value.session_id === 'string' &&
-    value.session_id.length > 0 &&
-    typeof value.reply === 'string' &&
-    isAgentState(value.state)
-  )
+  return isRecord(value) && typeof value.session_id === 'string' && value.session_id.length > 0 &&
+    typeof value.reply === 'string' && isAgentState(value.state)
 }
 
 function isTextTurnResponse(value: unknown): value is {
@@ -125,15 +137,31 @@ function isTextTurnResponse(value: unknown): value is {
   disposition: string | null
   hold_seconds: number
 } {
-  return (
-    isRecord(value) &&
-    typeof value.reply === 'string' &&
-    isAgentState(value.state) &&
-    typeof value.ended === 'boolean' &&
-    (typeof value.disposition === 'string' || value.disposition === null) &&
-    typeof value.hold_seconds === 'number' &&
-    Number.isFinite(value.hold_seconds)
-  )
+  return isRecord(value) && typeof value.reply === 'string' && isAgentState(value.state) &&
+    typeof value.ended === 'boolean' && (typeof value.disposition === 'string' || value.disposition === null) &&
+    typeof value.hold_seconds === 'number' && Number.isFinite(value.hold_seconds)
+}
+
+function isAudioTurnResponse(value: unknown): value is {
+  heard: string
+  reply: string
+  state: AgentState
+  ended: boolean
+  disposition: string | null
+  hold_seconds: number
+} {
+  return isTextTurnResponse(value) && isRecord(value) && typeof value.heard === 'string'
+}
+
+function mapTurn(payload: {
+  reply: string
+  state: AgentState
+  ended: boolean
+  disposition: string | null
+  hold_seconds: number
+}): TextTurnResponse {
+  return { reply: payload.reply, state: payload.state, ended: payload.ended,
+    disposition: payload.disposition, holdSeconds: payload.hold_seconds }
 }
 
 function isAgentState(value: unknown): value is AgentState {

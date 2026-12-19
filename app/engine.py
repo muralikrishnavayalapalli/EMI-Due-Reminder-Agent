@@ -9,15 +9,12 @@ from app.guardrails import (
     DNC_RE, HOLD_RE, SAFE_GOODBYE, THIRD_PARTY_RE, clean_reply, fix_weekdays,
     is_abusive, sanitize_pre_auth_reply, tidy_reply,
 )
-from app.core import get_history_buffer, get_utterance_buffer, clear_utterance_buffer
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
-from app.constants import START_FRAME_COUNT, BARGE_FRAME_COUNT
-from app.audio_pipeline import recover_pre_roll as audio_pipeline_recover_pre_roll
 
 logger = logging.getLogger("EMI_Agent")
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
@@ -179,9 +176,3 @@ def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnRe
         # If every round ran tools (reply is None), finalize uses FALLBACK_REPLY.
     return finalize(db, s, user_text, reply)
 
-def recover_pre_roll(session_id: str, start_frame: int, end_frame: int) -> None:
-    """
-    Recover PCM frames from the per-session HistoryBuffer and append them to the
-    active utterance buffer for the given session.
-    """
-    audio_pipeline_recover_pre_roll(session_id, start_frame, end_frame)

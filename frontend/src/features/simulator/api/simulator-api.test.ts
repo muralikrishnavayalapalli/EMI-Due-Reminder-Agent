@@ -33,6 +33,7 @@ describe('simulator API', () => {
   it('uploads a completed audio blob as multipart and validates the voice response', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       heard: 'I can pay tomorrow',
+      customer_text: 'I can pay tomorrow',
       reply: 'Thank you. I will note that.',
       state: 'NEGOTIATING',
       ended: false,
@@ -53,6 +54,7 @@ describe('simulator API', () => {
       timings_ms: { stt: 123, agent: 456 },
       responseJson: {
         heard: 'I can pay tomorrow',
+        customer_text: 'I can pay tomorrow',
         reply: 'Thank you. I will note that.',
         state: 'NEGOTIATING',
         ended: false,

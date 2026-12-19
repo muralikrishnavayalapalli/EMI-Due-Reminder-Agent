@@ -6,9 +6,9 @@ interface HandsFreeVoiceProps {
   onAudioTurn: (audio: Blob) => Promise<string | null>
 }
 
-const SPEECH_THRESHOLD = 0.035
-const SPEECH_TRIGGER_MS = 250
-const SILENCE_END_MS = 1000
+const SPEECH_THRESHOLD = 0.025
+const SPEECH_TRIGGER_MS = 150
+const SILENCE_END_MS = 1800
 const MIN_RECORDING_MS = 900
 const MAX_RECORDING_MS = 10000
 

@@ -38,6 +38,7 @@ describe('simulator API', () => {
       ended: false,
       disposition: null,
       hold_seconds: 0,
+      timings_ms: { stt: 123, agent: 456 },
     }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -49,6 +50,16 @@ describe('simulator API', () => {
       ended: false,
       disposition: null,
       holdSeconds: 0,
+      timings_ms: { stt: 123, agent: 456 },
+      responseJson: {
+        heard: 'I can pay tomorrow',
+        reply: 'Thank you. I will note that.',
+        state: 'NEGOTIATING',
+        ended: false,
+        disposition: null,
+        hold_seconds: 0,
+        timings_ms: { stt: 123, agent: 456 },
+      },
     })
     expect(fetchMock).toHaveBeenCalledWith('/api/calls/session-1/voice', expect.objectContaining({
       method: 'POST',

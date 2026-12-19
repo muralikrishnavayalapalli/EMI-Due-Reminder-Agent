@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   SimulatorApiError,
   startConversation,
+  submitAudioTurn,
   submitTextTurn,
 } from './simulator-api'
 
@@ -27,6 +28,33 @@ describe('simulator API', () => {
       '/api/calls',
       expect.objectContaining({ body: JSON.stringify({ account_id: 'ACC-88392' }), method: 'POST' }),
     )
+  })
+
+  it('uploads a completed audio blob as multipart and validates the voice response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      heard: 'I can pay tomorrow',
+      reply: 'Thank you. I will note that.',
+      state: 'NEGOTIATING',
+      ended: false,
+      disposition: null,
+      hold_seconds: 0,
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await submitAudioTurn('session-1', new Blob(['audio-data'], { type: 'audio/webm' }))
+    expect(result).toEqual({
+      heard: 'I can pay tomorrow',
+      reply: 'Thank you. I will note that.',
+      state: 'NEGOTIATING',
+      ended: false,
+      disposition: null,
+      holdSeconds: 0,
+    })
+    expect(fetchMock).toHaveBeenCalledWith('/api/calls/session-1/voice', expect.objectContaining({
+      method: 'POST',
+      body: expect.any(FormData),
+    }))
+    expect(fetchMock.mock.calls[0][1].headers).toBeUndefined()
   })
 
   it('rejects a malformed successful turn response as uncertain', async () => {

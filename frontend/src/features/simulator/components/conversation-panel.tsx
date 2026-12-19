@@ -15,6 +15,7 @@ interface ConversationPanelProps {
   disposition: string | null
   onSend: (text: string) => Promise<boolean>
   onAudioTurn: (audio: Blob) => Promise<string | null>
+  lastAudioResponseJson: Record<string, unknown> | null
 }
 
 export function ConversationPanel({
@@ -26,6 +27,7 @@ export function ConversationPanel({
   disposition,
   onSend,
   onAudioTurn,
+  lastAudioResponseJson,
 }: ConversationPanelProps) {
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -69,6 +71,8 @@ export function ConversationPanel({
         {sending && <p className="processing">Agent is processing the message…</p>}
         <div ref={endRef} />
       </div>
+
+      {lastAudioResponseJson && <details className="audio-response-debug"><summary>Last voice request — exact response JSON</summary><pre>{JSON.stringify(lastAudioResponseJson, null, 2)}</pre></details>}
 
       <MessageComposer disabled={disabled} onSend={onSend} />
 

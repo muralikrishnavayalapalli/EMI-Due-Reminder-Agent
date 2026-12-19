@@ -30,6 +30,7 @@ export function SimulatorPage() {
         holdSeconds={simulator.holdSeconds}
         disposition={simulator.disposition}
         onSend={simulator.sendMessage}
+        onAudioTurn={simulator.sendAudioTurn}
       />
     </div>
   )

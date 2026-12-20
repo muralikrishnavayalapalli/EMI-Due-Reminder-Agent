@@ -203,8 +203,8 @@ def ptp_logged_this_turn(messages: list[dict]) -> bool:
     )
 
 
-def ptp_confirmation_allowed(messages: list[dict]) -> bool:
-    """Require a clear yes to the assistant's read-back in a later customer turn."""
+def ptp_confirmation_allowed(messages: list[dict], today: date) -> bool:
+    """Require a clear yes after the assistant reads back a date and amount."""
     last_user = _last_user_index(messages)
     if last_user <= 0:
         return False
@@ -216,7 +216,14 @@ def ptp_confirmation_allowed(messages: list[dict]) -> bool:
          if m.get("role") == "assistant"),
         "",
     ).lower()
-    return any(word in previous_assistant for word in ("confirm", "correct", "right", "recorded"))
+    # A generic "I recorded your promise" is not an adequate read-back.
+    has_date = bool(dates_in_text([previous_assistant], today))
+    has_amount = bool(re.search(r"(?:₹|rs\.?|rupees)\s*[\d,]+", previous_assistant))
+    asks_confirmation = any(
+        phrase in previous_assistant
+        for phrase in ("is that correct", "please confirm", "can you confirm", "do you confirm")
+    )
+    return has_date and has_amount and asks_confirmation
 
 
 def check_tool_request(name: str, args: dict, messages: list[dict], today: date) -> str | None:
@@ -230,7 +237,7 @@ def check_tool_request(name: str, args: dict, messages: list[dict], today: date)
                 "The promise was just recorded. Read the recorded date and amount back "
                 "to the customer and wait for their response in a later turn."
             )
-        if not ptp_confirmation_allowed(messages):
+        if not ptp_confirmation_allowed(messages, today):
             return (
                 "Do not end the call yet. The promise must already be recorded, and the "
                 "customer must clearly confirm the assistant's read-back of the recorded "

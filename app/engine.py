@@ -16,6 +16,7 @@ from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
+from app.observability import record, span
 
 logger = logging.getLogger("EMI_Agent")
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
@@ -107,7 +108,8 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     schemas = schemas_for_state(State(s.state))
     provider_started = time.perf_counter()
     try:
-        response = llm(messages, schemas)
+        with span("agent.llm", {"stage": "llm", "message_count": len(messages), "schema_count": len(schemas)}):
+            response = llm(messages, schemas)
         provider_ms = round((time.perf_counter() - provider_started) * 1000)
     except GroqError as exc:
         provider_ms = round((time.perf_counter() - provider_started) * 1000)
@@ -166,7 +168,8 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             result = {"ok": False, "error": problem}
         else:
             execute_started = time.perf_counter()
-            result = execute_tool(db, s, tc.function.name, args)
+            with span("agent.tool", {"stage": "tool", "tool_name": tc.function.name}):
+                result = execute_tool(db, s, tc.function.name, args)
             execute_ms = round((time.perf_counter() - execute_started) * 1000)
         logger.info(
             "LATENCY tool session_id=%s state=%s round_tool_index=%d tool_name=%s arg_keys=%s validation_ms=%d execute_ms=%s blocked_commit_ms=%d total_ms=%d blocked=%s result_ok=%s",

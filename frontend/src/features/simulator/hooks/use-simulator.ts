@@ -11,7 +11,8 @@ function message(role: TranscriptMessage['role'], text: string, status: Transcri
 
 export function useSimulator() {
   const hydrated = useRef(false)
-  const creationLock = useRef(false)\n  const creationRequestId = useRef<string | null>(null)
+  const creationLock = useRef(false)
+  const creationRequestId = useRef<string | null>(null)
   const turnLock = useRef(false)
   const [accountId, setAccountId] = useState('')
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -52,8 +53,14 @@ export function useSimulator() {
     if (!normalized) { setError('Enter an account ID to start a conversation.'); return }
     if (creationLock.current || createMutation.isPending || uncertainty === 'creation') return
     creationLock.current = true; setError(null)
+    // Preserve the same id after an uncertain POST so a manual retry is
+    // idempotent even if the server created the session but its reply was lost.
+    if (!creationRequestId.current) {
+      creationRequestId.current = sessionStorage.getItem('emi-simulator-creation-request') || crypto.randomUUID()
+      sessionStorage.setItem('emi-simulator-creation-request', creationRequestId.current)
+    }
     try {
-      const result = await createMutation.mutateAsync(normalized)
+      const result = await createMutation.mutateAsync({ account: normalized, requestId: creationRequestId.current })
       setSessionId(result.sessionId); setAgentState(result.state); setMessages([message('agent', result.reply)]); setStatus('active')
     } catch (caught) {
       const apiError = caught as SimulatorApiError

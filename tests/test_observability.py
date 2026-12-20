@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.observability import record, safe_fields, safe_text, snapshot, trace_snapshot, span
 from app.main import app
 
@@ -36,7 +37,7 @@ def test_span_records_start_and_end():
 def test_observability_api_requires_admin_key():
     client = TestClient(app)
     assert client.get("/observability/overview").status_code == 401
-    response = client.get("/observability/overview", headers={"X-API-Key": "dev-key"})
+    response = client.get("/observability/overview", headers={"X-API-Key": config.ADMIN_API_KEY})
     assert response.status_code == 200
     assert response.json()["storage"] == "process-local"
     assert response.json()["deployment_scope"] == "single-process"

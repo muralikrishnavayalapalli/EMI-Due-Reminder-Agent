@@ -39,23 +39,44 @@ def health():
 
 class StartCall(BaseModel):
     account_id: str
+    creation_request_id: str | None = None
 
 
 @app.post("/calls")
 def create_call(body: StartCall, db: Session = Depends(get_db)):
     account_id = body.account_id.strip().upper()
+    request_id = (body.creation_request_id or "").strip() or None
+
+    # A browser workspace retries with the same key after a lost response.
+    # The marker is stored as a session event, avoiding a new schema column.
+    if request_id:
+        marker = db.scalar(
+            select(CallEvent).where(
+                CallEvent.type == "SESSION_CREATE_REQUEST",
+                CallEvent.payload["creation_request_id"].as_string() == request_id,
+            )
+        )
+        if marker:
+            existing = db.get(CallSession, marker.session_id)
+            if existing:
+                customer = db.get(Customer, existing.customer_id)
+                opening = existing.history[0]["content"] if existing.history else (
+                    f"Hello, this is your EMI reminder service calling. Am I speaking with {customer.full_name}?"
+                )
+                return {"session_id": existing.id, "reply": opening, "state": existing.state, "reused": True}
+
     customer = db.scalar(select(Customer).where(Customer.account_id == account_id))
     if not customer:
         raise HTTPException(404, "Unknown Account")
     if customer.do_not_call:
         raise HTTPException(403, "Customer is on the do-not-call list")
     try:
-        session, opening = start_call(db, customer)
+        session, opening = start_call(db, customer, creation_request_id=request_id)
     except Exception:
         logger.exception("Failed to create call session for account_id=%s", account_id)
         db.rollback()
         raise HTTPException(status_code=500, detail="Could not start the call session")
-    return {"session_id": session.id, "reply": opening, "state": session.state}
+    return {"session_id": session.id, "reply": opening, "state": session.state, "reused": False}
 
 
 class Turn(BaseModel):

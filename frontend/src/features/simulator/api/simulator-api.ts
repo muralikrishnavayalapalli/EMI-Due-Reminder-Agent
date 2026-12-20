@@ -122,11 +122,34 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 function getErrorMessage(payload: unknown, status: number): string {
-  if (isRecord(payload) && typeof payload.detail === 'string') return payload.detail
+  if (isRecord(payload) && 'detail' in payload) {
+    const detail = payload.detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail.map((item) => {
+        if (isRecord(item)) {
+          const location = Array.isArray(item.loc) ? item.loc.join('.') : ''
+          const message = typeof item.msg === 'string' ? item.msg : formatErrorValue(item)
+          return location ? `${location}: ${message}` : message
+        }
+        return formatErrorValue(item)
+      }).join('\\n')
+    }
+    if (isRecord(detail)) {
+      return Object.entries(detail).map(([key, value]) => `${key}: ${formatErrorValue(value)}`).join('\\n')
+    }
+    if (detail !== undefined && detail !== null) return formatErrorValue(detail)
+  }
   return status >= 500 ? 'The service could not confirm the request outcome.' : 'The request could not be completed.'
 }
 
-function formatErrorValue(value: unknown): string {\n  if (typeof value === 'string') return value\n  if (value === null || typeof value === 'number' || typeof value === 'boolean') return String(value)\n  try { return JSON.stringify(value) } catch { return 'Unrecognized error detail' }\n}\n\nfunction isStartConversationResponse(value: unknown): value is {
+function formatErrorValue(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  try { return JSON.stringify(value) } catch { return 'Unrecognized error detail' }
+}
+
+function isStartConversationResponse(value: unknown): value is {
   session_id: string
   reply: string
   state: AgentState

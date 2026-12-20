@@ -47,7 +47,7 @@ def start_call(db: Session, customer: Customer, creation_request_id: str | None 
     if creation_request_id:
         db.add(CallEvent(
             session_id=session.id,
-            type="SESSION_CREATE_REQUEST",
+            type="CREATE_REQ",
             payload={"creation_request_id": creation_request_id},
         ))
     db.commit()

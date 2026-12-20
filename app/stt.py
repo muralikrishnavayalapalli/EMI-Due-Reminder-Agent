@@ -1,9 +1,9 @@
-"""Speech-to-text via Groq Whisper. 
-Returns plain text ('' when nothing was said)."""
+"""Speech-to-text via Groq Whisper. Returns plain text ('' when nothing was said)."""
 import logging
 import time
 from groq import Groq
 from app import config
+from app.observability import record, span
 
 logger = logging.getLogger("emi_agent")
 _client: Groq | None = None
@@ -23,22 +23,22 @@ def transcribe(
     kwargs = dict(
         file=(filename, audio),
         model=config.STT_MODEL,
-        response_format="verbose_json",   # includes per-segment no_speech_prob
+        response_format="verbose_json",
         temperature=0.0,
     )
-    if language:                          # None = let the model detect the language
+    if language:
         kwargs["language"] = language
     if prompt:
         kwargs["prompt"] = prompt
     provider_started = time.perf_counter()
     try:
-        result = _get_client().audio.transcriptions.create(**kwargs)
+        with span("stt.provider", {"stage": "stt", "provider": "groq", "model": config.STT_MODEL,
+                                  "input_bytes": len(audio)}):
+            result = _get_client().audio.transcriptions.create(**kwargs)
     except Exception as exc:
-        logger.warning(
-            "LATENCY stt_provider_error model=%s filename=%s audio_bytes=%d provider_ms=%d error_type=%s",
-            config.STT_MODEL, filename, len(audio), round((time.perf_counter() - provider_started) * 1000),
-            type(exc).__name__,
-        )
+        # Caller maps the failure to HTTP 502; do not duplicate-log exception contents here.
+        record("stt.failure", {"stage": "stt", "error_type": type(exc).__name__,
+                               "duration_ms": round((time.perf_counter() - provider_started) * 1000)})
         raise
     provider_ms = round((time.perf_counter() - provider_started) * 1000)
 
@@ -55,9 +55,12 @@ def transcribe(
         transcript = (data.get("text") or "").strip()
         segment_count = 0
     parse_ms = round((time.perf_counter() - parse_started) * 1000)
+    record("stt.complete", {"stage": "stt", "provider": "groq", "model": config.STT_MODEL,
+                            "input_bytes": len(audio), "duration_ms": provider_ms + parse_ms,
+                            "segment_count": segment_count, "transcript_chars": len(transcript)})
     logger.info(
-        "LATENCY stt_provider model=%s filename=%s audio_bytes=%d language=%s prompt_chars=%d provider_ms=%d parse_ms=%d total_ms=%d segment_count=%d transcript_chars=%d",
-        config.STT_MODEL, filename, len(audio), language, len(prompt or ""), provider_ms,
-        parse_ms, provider_ms + parse_ms, segment_count, len(transcript),
+        "LATENCY stt_provider model=%s audio_bytes=%d provider_ms=%d parse_ms=%d total_ms=%d segment_count=%d transcript_chars=%d",
+        config.STT_MODEL, len(audio), provider_ms, parse_ms, provider_ms + parse_ms,
+        segment_count, len(transcript),
     )
     return transcript

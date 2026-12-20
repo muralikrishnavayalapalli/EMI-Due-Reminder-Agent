@@ -172,6 +172,28 @@ def test_happy_path_without_any_payment_link(db, verified_call):
     assert [e.type for e in events(db, verified_call)] == ["PTP", "DISPOSITION"]
 
 
+def test_blocked_ptp_then_recorded_ptp_then_disposition_event_order(db, verified_call):
+    blocked = execute_tool(
+        db, verified_call, "log_promise_to_pay",
+        {"ptp_date": FUTURE, "amount": 100},
+    )
+    assert blocked["ok"] is False
+
+    recorded = execute_tool(
+        db, verified_call, "log_promise_to_pay",
+        {"ptp_date": FUTURE, "amount": 8499},
+    )
+    assert recorded["ok"] is True
+
+    ended = execute_tool(
+        db, verified_call, "mark_disposition", {"status": "PTP_AGREED"}
+    )
+    assert ended["ok"] is True
+    assert [event.type for event in events(db, verified_call)] == [
+        "BLOCKED_TOOL", "PTP", "DISPOSITION"
+    ]
+
+
 def test_disputed_requires_an_escalation_first(db, verified_call):
     r = execute_tool(db, verified_call, "mark_disposition", {"status": "DISPUTED"})
     assert r["ok"] is False and "escalate_to_agent" in r["error"]

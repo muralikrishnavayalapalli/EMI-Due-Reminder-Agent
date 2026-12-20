@@ -240,7 +240,7 @@ def check_tool_request(name: str, args: dict, messages: list[dict], today: date)
         if not ptp_confirmation_allowed(messages, today):
             return (
                 "Do not end the call yet. The promise must already be recorded, and the "
-                "customer must clearly confirm the assistant's read-back of the recorded "
+                "customer must clearly say yes to the assistant's read-back of the recorded "
                 "date and amount. Ask for confirmation or clarify the commitment."
             )
     return None

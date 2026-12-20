@@ -220,13 +220,14 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
     turn_started = time.perf_counter()
     user_text = (user_text or "").strip()
-    precheck_started = time.perf_counter()
-    reply = precheck(db, s, user_text)
-    # Save the customer turn before any tool handler can commit a state/event.
-    # This closes the crash window where a persisted tool event lacks its turn.
+    # Save the customer turn before precheck or tool handlers can commit a
+    # state/event. This closes the crash window where a persisted event lacks
+    # the customer turn that caused it.
     if s.state != State.ENDED.value:
         s.history = (list(s.history) + [{"role": "user", "content": user_text or "(silence)"}])[-40:]
         db.commit()
+    precheck_started = time.perf_counter()
+    reply = precheck(db, s, user_text)
     logger.info(
         "LATENCY handle_turn_start session_id=%s state=%s user_chars=%d precheck_ms=%d precheck_hit=%s max_tool_rounds=%d",
         s.id, s.state, len(user_text), round((time.perf_counter() - precheck_started) * 1000),

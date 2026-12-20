@@ -1,5 +1,6 @@
 import hmac
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -38,7 +39,7 @@ app.add_middleware(
 @app.middleware("http")
 async def observability_request_middleware(request: Request, call_next):
     trace_id = request.headers.get("X-Trace-ID", "").strip()
-    if not trace_id or len(trace_id) > 64 or not trace_id.isalnum():
+    if not re.fullmatch(r"[a-fA-F0-9]{16,32}", trace_id):
         trace_id = new_trace_id()
     token = TRACE_ID.set(trace_id)
     started = time.perf_counter()

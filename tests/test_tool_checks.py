@@ -198,7 +198,7 @@ def test_ptp_agreed_rejected_when_customer_says_no():
         user("No, that is not correct."),
     ]
     err = check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
-    assert err and "clearly says yes" in err
+    assert err and "clearly say yes" in err
 
 
 def test_ptp_agreed_rejected_without_confirmation_readback():

@@ -42,6 +42,7 @@ def start_call(db: Session, customer: Customer, creation_request_id: str | None 
     )
     session.customer = customer
     db.add(session)
+    db.flush()
     # Keep the retry key in the same transaction as the session. If the
     # response is lost, POST /calls can find and return this session.
     if creation_request_id:

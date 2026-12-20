@@ -3,7 +3,8 @@ from fastapi.testclient import TestClient
 
 from app import config
 from app.db import get_db
-from app.main import app\nfrom app.models import CallSession
+from app.main import app
+from app.models import CallSession
 
 KEY = {"X-API-Key": config.ADMIN_API_KEY}
 

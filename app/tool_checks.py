@@ -5,8 +5,9 @@ Each check returns None when the request is fine, or an error message
 that is sent back to the LLM as the tool result.
 """
 
-import re 
+import re
 from datetime import date, timedelta
+
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 MONTHS = {
     "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
@@ -27,44 +28,48 @@ WEEKDAY_RE = re.compile(rf"\b(next\s+)?({_WEEKDAYS})\b")
 TOMORROW_RE = re.compile(r"\b(tomorrow|kal)\b")
 TODAY_RE = re.compile(r"\b(today|tonight|aaj)\b")
 
-# A clear "yes" to a date the agent proposed ...
 AFFIRM_RE = re.compile(
     r"^\W*(yes|yeah|yep|yup|okay|ok|sure|fine|correct|right|agreed|done|haan|han|"
     r"theek hai|thik hai|that works|works for me|sounds good)\b"
 )
-# ... unless it comes with doubt or a question.
 UNSURE_RE = re.compile(
     r"\b(not (completely |totally |really )?sure|might|maybe|perhaps|i think|i guess|"
     r"don'?t know|but|however|if|can i|could i|is it possible)\b|\?"
 )
 
+
 def customer_texts(messages: list[dict]) -> list[str]:
     """Only what the CUSTOMER said (role 'user'), never the assistant's words."""
     return [m.get("content") or "" for m in messages if m.get("role") == "user"]
 
+
 def _add_day_month(found: set, today: date, day: int, month: int) -> None:
-    for year in (today.year, today.year + 1):
-        try:
-            candidate = date(year, month, day)
-        except ValueError:
-            continue
-        if candidate >= today:
-            found.add(candidate)
-            return
+    """Keep an explicit month/day in this calendar year, even when already past.
+
+    A past date must be clarified, not silently moved into the following year.
+    """
+    try:
+        found.add(date(today.year, month, day))
+    except ValueError:
+        return
+
 
 def _add_day_of_month(found: set, today: date, day: int) -> None:
+    # Preserve past dates in the current month; advance only if the day does
+    # not exist in that month (for example, the 31st in April).
     year, month = today.year, today.month
-    for _ in range(2):  # this month, then next month
+    for _ in range(2):
         try:
             candidate = date(year, month, day)
         except ValueError:
             candidate = None
-        if candidate and candidate >= today:
+        if candidate:
             found.add(candidate)
             return
         month += 1
         if month == 13:
             month, year = 1, year + 1
+
 
 def dates_in_text(texts: list[str], today: date) -> set[date]:
     """Every date these words can mean. Empty set = no date we understand."""
@@ -106,17 +111,19 @@ def dates_in_text(texts: list[str], today: date) -> set[date]:
         for m in WEEKDAY_RE.finditer(t):
             weekday = WEEKDAYS.index(m[2])
             ahead = (weekday - today.weekday()) % 7
-            if m[1]:  # "next friday": the coming one or the one after
+            if m[1]:
                 first = today + timedelta(days=ahead or 7)
                 found.update({first, first + timedelta(days=7)})
-            elif ahead == 0:  # "friday" said on a Friday: today or next week
+            elif ahead == 0:
                 found.update({today, today + timedelta(days=7)})
             else:
                 found.add(today + timedelta(days=ahead))
     return found
 
+
 def _last_user_index(messages: list[dict]) -> int:
     return max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
+
 
 def dates_customer_accepted(messages: list[dict], today: date) -> set[date]:
     """Dates the agent proposed that the customer's LATEST message clearly accepted."""
@@ -131,16 +138,17 @@ def dates_customer_accepted(messages: list[dict], today: date) -> set[date]:
             return dates_in_text([m.get("content") or ""], today)
     return set()
 
+
 def dates_customer_agreed_to(messages: list[dict], today: date) -> set[date]:
-    """A clear yes to a proposed date wins; otherwise the latest date the customer stated."""
+    """Use only the latest customer turn, unless it clearly accepts the last proposal."""
     accepted = dates_customer_accepted(messages, today)
     if accepted:
         return accepted
-    for text in reversed(customer_texts(messages)):
-        found = dates_in_text([text], today)
-        if found:
-            return found
-    return set()
+    last_user = _last_user_index(messages)
+    if last_user < 0:
+        return set()
+    return dates_in_text([messages[last_user].get("content") or ""], today)
+
 
 def check_ptp_date(args: dict, messages: list[dict], today: date) -> str | None:
     agreed = dates_customer_agreed_to(messages, today)
@@ -153,20 +161,28 @@ def check_ptp_date(args: dict, messages: list[dict], today: date) -> str | None:
     try:
         chosen = date.fromisoformat(str(args.get("ptp_date", "")))
     except ValueError:
-        return None  # a bad format is reported by Pydantic, not here
+        return None  # Pydantic reports malformed tool arguments.
+    if chosen < today:
+        return (
+            f"The customer-mentioned date {chosen.isoformat()} is already in the past. "
+            "Do not change its year or choose another date. Explain that it has passed "
+            "and ask the customer for a new date. Do not log a promise yet."
+        )
     if chosen not in agreed:
         options = ", ".join(f"{d.isoformat()} ({d.strftime('%A')})" for d in sorted(agreed))
         return (
-            "The date does not match what the customer said. "
-            f"The customer's words match: {options}. "
-            "Use one of these dates, or ask the customer again."
+            "The date does not match the customer's latest message. "
+            f"The date(s) they stated are: {options}. "
+            "Use the exact customer-stated date if valid, or ask them to clarify. "
+            "Do not substitute a different date."
         )
     return None
+
 
 def check_verification_code(args: dict, messages: list[dict]) -> str | None:
     code = str(args.get("verification_code", "")).strip()
     if not code:
-        return None  # a missing code is reported by Pydantic, not here
+        return None
     for text in customer_texts(messages):
         if code in FOUR_DIGITS_RE.findall(text):
             return None
@@ -175,13 +191,32 @@ def check_verification_code(args: dict, messages: list[dict]) -> str | None:
         "of their PAN or their birth year. Never guess, and never cut digits from a longer number."
     )
 
+
 def ptp_logged_this_turn(messages: list[dict]) -> bool:
-    """True if a promise was logged AFTER the customer's latest message."""
+    """True if a successful promise tool result followed the latest customer turn."""
     last_user = _last_user_index(messages)
     return any(
-        m.get("role") == "tool" and '"ptp_id"' in (m.get("content") or "")
+        m.get("role") == "tool"
+        and '"ok":true' in (m.get("content") or "").replace(" ", "")
+        and '"ptp_id"' in (m.get("content") or "")
         for m in messages[last_user + 1:]
     )
+
+
+def ptp_confirmation_allowed(messages: list[dict]) -> bool:
+    """Require a clear yes to the assistant's read-back in a later customer turn."""
+    last_user = _last_user_index(messages)
+    if last_user <= 0:
+        return False
+    answer = (messages[last_user].get("content") or "").strip().lower()
+    if not AFFIRM_RE.match(answer) or UNSURE_RE.search(answer):
+        return False
+    previous_assistant = next(
+        (m.get("content") or "" for m in reversed(messages[:last_user])
+         if m.get("role") == "assistant"),
+        "",
+    ).lower()
+    return any(word in previous_assistant for word in ("confirm", "correct", "right", "recorded"))
 
 
 def check_tool_request(name: str, args: dict, messages: list[dict], today: date) -> str | None:
@@ -189,13 +224,16 @@ def check_tool_request(name: str, args: dict, messages: list[dict], today: date)
         return check_verification_code(args, messages)
     if name == "log_promise_to_pay":
         return check_ptp_date(args, messages, today)
-    if (
-        name == "mark_disposition"
-        and args.get("status") == "PTP_AGREED"
-        and ptp_logged_this_turn(messages)
-    ):
-        return (
-            "Read the recorded date and amount back to the customer first, "
-            "then wait for their reply before ending the call."
-        )
+    if name == "mark_disposition" and args.get("status") == "PTP_AGREED":
+        if ptp_logged_this_turn(messages):
+            return (
+                "The promise was just recorded. Read the recorded date and amount back "
+                "to the customer and wait for their response in a later turn."
+            )
+        if not ptp_confirmation_allowed(messages):
+            return (
+                "Do not end the call yet. The promise must already be recorded, and the "
+                "customer must clearly confirm the assistant's read-back of the recorded "
+                "date and amount. Ask for confirmation or clarify the commitment."
+            )
     return None

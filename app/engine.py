@@ -231,7 +231,23 @@ def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnRe
             )
             if reply is not None:
                 break
-        # If every round ran tools (reply is None), finalize uses FALLBACK_REPLY.
+        # If every round ran tools, keep a recorded promise awaiting confirmation.
+        if reply is None:
+            if s.ptp_logged:
+                reply = (
+                    "I have recorded your payment promise. Please confirm the "
+                    "recorded date and amount before I close the call."
+                )
+                logger.warning(
+                    "PTP workflow reached MAX_TOOL_ROUNDS after recording; confirmation is still required "
+                    "session_id=%s rounds=%d", s.id, round_count,
+                )
+            else:
+                reply = FALLBACK_REPLY
+                logger.warning(
+                    "Tool rounds exhausted without a final assistant response "
+                    "session_id=%s rounds=%d", s.id, round_count,
+                )
     finalize_started = time.perf_counter()
     result = finalize(db, s, user_text, reply)
     logger.info(

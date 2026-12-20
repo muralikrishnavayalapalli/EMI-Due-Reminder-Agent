@@ -19,14 +19,14 @@ describe('simulator API', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(startConversation(' acc-88392 ')).resolves.toEqual({
+    await expect(startConversation(' acc-88392 ', 'request-123')).resolves.toEqual({
       sessionId: 'session-1',
       reply: 'Hello',
       state: 'GREETING',
     })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/calls',
-      expect.objectContaining({ body: JSON.stringify({ account_id: 'ACC-88392' }), method: 'POST' }),
+      expect.objectContaining({ body: JSON.stringify({ account_id: 'ACC-88392', creation_request_id: 'request-123' }), method: 'POST' }),
     )
   })
 
@@ -81,7 +81,7 @@ describe('simulator API', () => {
     await expect(startConversation('UNKNOWN')).rejects.toMatchObject({ kind: 'validation', message: 'Unknown Account', status: 404 } satisfies Partial<SimulatorApiError>)
   })
 
-  it('classifies a network failure as uncertain', async () => {
+  it('renders structured detail errors without dumping raw payloads', async () => {\n    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: { field: 'account_id', reason: 'invalid' } }), { status: 422 })))\n    await expect(startConversation('UNKNOWN', 'request-123')).rejects.toMatchObject({ kind: 'validation', message: 'field: account_id\\nreason: invalid' })\n  })\n\n  it('classifies a network failure as uncertain', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     await expect(submitTextTurn('session-1', 'Hello')).rejects.toMatchObject({ kind: 'uncertain' })
   })

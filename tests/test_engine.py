@@ -61,6 +61,40 @@ def test_engine_blocks_a_proposed_date_when_the_customer_is_unsure(db, verified_
     assert verified_call.ptp_logged is False
 
 
+def test_engine_tool_round_exhaustion_after_ptp_keeps_confirmation_open(db, verified_call, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 1)
+    promised = tomorrow_iso()
+    llm = ScriptedLLM(tool("log_promise_to_pay", {"ptp_date": promised, "amount": 8499}))
+    result = handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
+    assert verified_call.ptp_logged is True
+    assert result.ended is False
+    assert "Please confirm" in result.reply
+    assert verified_call.disposition is None
+
+
+def test_engine_does_not_accept_ptp_agreed_without_a_customer_yes(db, verified_call):
+    from app.models import CallEvent
+    promised = tomorrow_iso()
+    handle_turn(
+        db, verified_call, "I will pay tomorrow",
+        llm=ScriptedLLM(
+            tool("log_promise_to_pay", {"ptp_date": promised, "amount": 8499}),
+            text(f"I have recorded {promised} for ₹8,499. Is that correct?"),
+        ),
+    )
+    result = handle_turn(
+        db, verified_call, "No, that is not correct.",
+        llm=ScriptedLLM(
+            tool("mark_disposition", {"status": "PTP_AGREED"}),
+            text("Your promise is confirmed. Goodbye."),
+        ),
+    )
+    assert result.ended is False
+    assert verified_call.state == "NEGOTIATING"
+    assert db.query(CallEvent).filter_by(session_id=verified_call.id, type="DISPOSITION").count() == 0
+
+
 def test_a_relative_answering_ends_the_call_without_the_llm(db, call):
     r = handle_turn(db, call, "Yes, But it was her father, she was eating, was it any urgent ?",
                     llm=ScriptedLLM())

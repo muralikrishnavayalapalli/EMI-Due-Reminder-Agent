@@ -130,6 +130,7 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
     assert second["ok"] is False
     assert "already recorded" in second["error"]
     assert len(events(db, verified_call, "PTP")) == 1
+    assert events(db, verified_call)[-1].type == "BLOCKED_TOOL"
 
 
 # ---------- escalation ----------
@@ -151,6 +152,7 @@ def test_invalid_escalation_reason_is_rejected(db, verified_call):
 def test_ptp_agreed_requires_a_logged_ptp(db, verified_call):
     r = execute_tool(db, verified_call, "mark_disposition", {"status": "PTP_AGREED"})
     assert r["ok"] is False and verified_call.state == "NEGOTIATING"
+    assert events(db, verified_call, "BLOCKED_TOOL")
 
 
 def test_financial_status_not_allowed_before_verification(db, call):

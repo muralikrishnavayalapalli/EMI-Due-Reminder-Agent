@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.db import get_db
 from app.models import CallEvent, CallSession
 from app.main import app
@@ -153,7 +154,7 @@ def test_call_creation_exception_logs_type_only_not_account_or_traceback(client,
 
 def test_observability_endpoints_are_admin_protected_and_process_local(client):
     assert client.get("/observability/overview").status_code == 401
-    headers = {"X-API-Key": "dev-key"}
+    headers = {"X-API-Key": config.ADMIN_API_KEY}
     overview = client.get("/observability/overview", headers=headers)
     assert overview.status_code == 200
     body = overview.json()

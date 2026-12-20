@@ -30,7 +30,7 @@ class TurnResult:
     disposition: str | None
     hold_seconds: int = 0
 
-def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
+def start_call(db: Session, customer: Customer, creation_request_id: str | None = None) -> tuple[CallSession, str]:
     opening = (
         "Hello, this is your EMI reminder service calling. "
         f"Am I speaking with {customer.full_name}?"

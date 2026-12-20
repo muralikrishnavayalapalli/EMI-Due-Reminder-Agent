@@ -138,6 +138,7 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             args = {}
         problem = check_tool_request(tc.function.name, args, messages, date.today())
         check_ms = round((time.perf_counter() - check_started) * 1000)
+        execute_ms = None
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,

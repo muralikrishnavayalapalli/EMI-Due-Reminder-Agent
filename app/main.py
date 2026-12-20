@@ -1,8 +1,9 @@
 import hmac
 import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends, Header, HTTPException
+from fastapi import FastAPI, Depends, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -13,6 +14,8 @@ from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
 from app.voice import router as voice_router
+from app.observability import TRACE_ID, new_trace_id, record
+from app.observability_api import router as observability_router
 
 
 @asynccontextmanager
@@ -28,8 +31,31 @@ app.add_middleware(
     allow_origins=config.FRONTEND_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-API-Key"],
+    allow_headers=["Content-Type", "X-API-Key", "X-Trace-ID"],
 )
+
+
+@app.middleware("http")
+async def observability_request_middleware(request: Request, call_next):
+    trace_id = request.headers.get("X-Trace-ID", "").strip()
+    if not trace_id or len(trace_id) > 64 or not trace_id.isalnum():
+        trace_id = new_trace_id()
+    token = TRACE_ID.set(trace_id)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+        record("http.request", {"route": request.url.path, "method": request.method,
+                                "status": response.status_code,
+                                "duration_ms": round((time.perf_counter() - started) * 1000)})
+        response.headers["X-Trace-ID"] = trace_id
+        return response
+    except Exception as exc:
+        record("http.error", {"route": request.url.path, "method": request.method,
+                              "status": 500, "duration_ms": round((time.perf_counter() - started) * 1000),
+                              "error_type": type(exc).__name__})
+        raise
+    finally:
+        TRACE_ID.reset(token)
 
 
 @app.get("/health")
@@ -72,8 +98,10 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
         raise HTTPException(403, "Customer is on the do-not-call list")
     try:
         session, opening = start_call(db, customer, creation_request_id=request_id)
-    except Exception:
-        logger.exception("Failed to create call session for account_id=%s", account_id)
+    except Exception as exc:
+        record("call.create.error", {"stage": "create_call", "error_type": type(exc).__name__})
+        logger.error("Call session creation failed (trace_id=%s, error_type=%s)",
+                     TRACE_ID.get(), type(exc).__name__)
         db.rollback()
         raise HTTPException(status_code=500, detail="Could not start the call session")
     return {"session_id": session.id, "reply": opening, "state": session.state, "reused": False}
@@ -197,3 +225,4 @@ def reconciliation(db: Session = Depends(get_db)):
 
 
 app.include_router(voice_router)
+app.include_router(observability_router)

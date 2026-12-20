@@ -18,8 +18,10 @@ export class SimulatorApiError extends Error {
   }
 }
 
-export async function startConversation(accountId: string): Promise<StartConversationResponse> {
-  const payload = await post('/calls', { account_id: accountId.trim().toUpperCase() })
+export async function startConversation(accountId: string, creationRequestId?: string): Promise<StartConversationResponse> {
+  const body: Record<string, string> = { account_id: accountId.trim().toUpperCase() }
+  if (creationRequestId) body.creation_request_id = creationRequestId
+  const payload = await post('/calls', body)
 
   if (!isStartConversationResponse(payload)) {
     throw new SimulatorApiError('uncertain', 'The server returned an incomplete session response.')

@@ -29,6 +29,8 @@ def voice_turn(
     db: Session = Depends(get_db),
 ):
     """Process one completed browser recording as a single conversational turn."""
+    turn_started = time.perf_counter()
+
     session = db.get(CallSession, session_id)
     if not session:
         raise HTTPException(404, "Unknown session")
@@ -53,6 +55,9 @@ def voice_turn(
     t1 = time.perf_counter()
 
     customer_text = normalize_transcript(heard)
+    if not customer_text.strip():
+        raise HTTPException(422, "No speech detected in audio recording")
+
     result = handle_turn(db, session, customer_text)
     t2 = time.perf_counter()
     return {
@@ -63,5 +68,9 @@ def voice_turn(
         "ended": result.ended,
         "disposition": result.disposition,
         "hold_seconds": result.hold_seconds,
-        "timings_ms": {"stt": round((t1 - t0) * 1000), "agent": round((t2 - t1) * 1000)},
+        "timings_ms": {
+            "stt": round((t1 - t0) * 1000),
+            "agent": round((t2 - t1) * 1000),
+            "total_turn": round((t2 - turn_started) * 1000),
+        },
     }

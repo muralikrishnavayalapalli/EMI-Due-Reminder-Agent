@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import get_db
+from app.models import CallEvent, CallSession
 from app.main import app
 
 
@@ -23,14 +24,38 @@ def send(client, sid, audio=b"x" * 10):
     )
 
 
-def test_silence_is_handled_like_typed_silence(client, monkeypatch):
-    monkeypatch.setattr("app.voice.transcribe", lambda data, filename="audio.webm", *args, **kwargs: "")
-    r = send(client, start(client)).json()
-    assert "still there" in r["reply"] and r["ended"] is False
+def test_silent_transcript_is_rejected_without_mutating_session(client, db, monkeypatch):
+    sid = start(client)
+    session = db.get(CallSession, sid)
+    before = (
+        session.state, session.verified, session.verify_attempts, session.warnings_given,
+        session.silence_count, list(session.history), session.disposition, session.ended_at,
+        db.query(CallEvent).filter(CallEvent.session_id == sid).count(),
+    )
+    monkeypatch.setattr("app.voice.transcribe", lambda data, filename="audio.webm", *args, **kwargs: "  ")
+    response = send(client, sid)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "No speech detected in audio recording"
+
+    db.expire(session)
+    session = db.get(CallSession, sid)
+    after = (
+        session.state, session.verified, session.verify_attempts, session.warnings_given,
+        session.silence_count, list(session.history), session.disposition, session.ended_at,
+        db.query(CallEvent).filter(CallEvent.session_id == sid).count(),
+    )
+    assert after == before
 
 
-def test_empty_audio_is_rejected_before_stt(client, monkeypatch):
+def test_empty_audio_is_rejected_before_stt_without_mutating_session(client, db, monkeypatch):
     called = False
+    sid = start(client)
+    session = db.get(CallSession, sid)
+    before = (
+        session.state, session.verified, session.verify_attempts, session.warnings_given,
+        session.silence_count, list(session.history), session.disposition, session.ended_at,
+        db.query(CallEvent).filter(CallEvent.session_id == sid).count(),
+    )
 
     def should_not_transcribe(*args, **kwargs):
         nonlocal called
@@ -38,10 +63,19 @@ def test_empty_audio_is_rejected_before_stt(client, monkeypatch):
         return ""
 
     monkeypatch.setattr("app.voice.transcribe", should_not_transcribe)
-    response = send(client, start(client), audio=b"")
+    response = send(client, sid, audio=b"")
     assert response.status_code == 422
     assert response.json()["detail"] == "Audio recording is empty"
     assert called is False
+
+    db.expire(session)
+    session = db.get(CallSession, sid)
+    after = (
+        session.state, session.verified, session.verify_attempts, session.warnings_given,
+        session.silence_count, list(session.history), session.disposition, session.ended_at,
+        db.query(CallEvent).filter(CallEvent.session_id == sid).count(),
+    )
+    assert after == before
 
 
 def test_short_nonempty_audio_is_sent_to_stt(client, monkeypatch):
@@ -57,7 +91,9 @@ def test_short_nonempty_audio_is_sent_to_stt(client, monkeypatch):
     assert response.status_code == 200
     assert response.json()["heard"] == "yes"
     assert response.json()["customer_text"] == "yes"
-    assert "timings_ms" in response.json()
+    timings = response.json()["timings_ms"]
+    assert {"stt", "agent", "total_turn"} <= timings.keys()
+    assert timings["total_turn"] >= timings["stt"]
     assert received == {"data": b"tiny", "filename": "a.webm"}
 
 

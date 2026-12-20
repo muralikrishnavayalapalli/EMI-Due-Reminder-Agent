@@ -119,3 +119,16 @@ def test_a_rate_reduction_request_cannot_end_as_disputed_without_escalation(db, 
     )
     r = handle_turn(db, verified_call, "i want to reduce the interest rate 1%", llm=llm)
     assert r.ended and r.disposition == "HARDSHIP_ESCALATED"
+
+def test_customer_turn_is_persisted_before_tool_commit_and_not_duplicated(db, verified_call):
+    from app.models import CallEvent
+    llm = ScriptedLLM(
+        tool("log_promise_to_pay", {"ptp_date": tomorrow_iso(), "amount": 8499}),
+        text("I recorded that. Is it correct?"),
+    )
+    handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
+    history = verified_call.history
+    user_turns = [item for item in history if item == {"role": "user", "content": "I will pay tomorrow"}]
+    assert len(user_turns) == 1
+    assert history[-1]["role"] == "assistant"
+    assert db.query(CallEvent).filter_by(session_id=verified_call.id, type="PTP").count() == 1

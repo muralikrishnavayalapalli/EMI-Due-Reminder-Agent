@@ -136,4 +136,64 @@ def dispositions(db: Session = Depends(get_db)):
     ]
 
 
+@app.get("/reconciliation", dependencies=[Depends(require_key)])
+def reconciliation(db: Session = Depends(get_db)):
+    """Read-only consistency report; does not repair sessions or rewrite event history."""
+    sessions = db.scalars(select(CallSession)).all()
+    events = db.scalars(select(CallEvent).order_by(CallEvent.id)).all()
+    by_session = {}
+    for event in events:
+        by_session.setdefault(event.session_id, []).append(event)
+
+    stale_active = []
+    terminal_missing_fields = []
+    session_event_mismatches = []
+    disposition_event_issues = []
+    now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+
+    for session in sessions:
+        sid = session.id
+        session_events = by_session.get(sid, [])
+        dispositions = [e for e in session_events if e.type == "DISPOSITION"]
+        if session.state != "ENDED" and session.started_at:
+            started = session.started_at
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=__import__("datetime").timezone.utc)
+            age_hours = (now - started).total_seconds() / 3600
+            if age_hours >= 24:
+                stale_active.append({"session_id": sid, "state": session.state, "age_hours": round(age_hours, 1)})
+        if session.state == "ENDED" and (not session.ended_at or not session.disposition):
+            terminal_missing_fields.append({
+                "session_id": sid, "missing_ended_at": session.ended_at is None,
+                "missing_disposition": not session.disposition,
+            })
+        if session.disposition and (len(dispositions) != 1 or dispositions[0].payload.get("status") != session.disposition):
+            session_event_mismatches.append({
+                "session_id": sid, "session_disposition": session.disposition,
+                "disposition_event_count": len(dispositions),
+                "event_statuses": [e.payload.get("status") for e in dispositions],
+            })
+        if len(dispositions) > 1:
+            statuses = [e.payload.get("status") for e in dispositions]
+            disposition_event_issues.append({
+                "session_id": sid, "issue": "duplicate_or_conflicting_disposition_events",
+                "statuses": statuses,
+            })
+        if dispositions and session.state != "ENDED":
+            session_event_mismatches.append({
+                "session_id": sid, "session_state": session.state,
+                "event_statuses": [e.payload.get("status") for e in dispositions],
+            })
+
+    return {
+        "read_only": True,
+        "stale_active_sessions": stale_active,
+        "terminal_sessions_missing_fields": terminal_missing_fields,
+        "session_event_mismatches": session_event_mismatches,
+        "duplicate_or_conflicting_disposition_events": disposition_event_issues,
+        "checked_sessions": len(sessions),
+        "checked_events": len(events),
+    }
+
+
 app.include_router(voice_router)

@@ -96,7 +96,10 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
 
 def build_messages(s: CallSession, user_text: str) -> list[dict]:
     system = {"role": "system", "content": build_system_prompt(s)}
-    return [system] + list(s.history)[-20:] + [{"role": "user", "content": user_text}]
+    history = list(s.history)[-20:]
+    if history and history[-1].get("role") == "user" and history[-1].get("content") == user_text:
+        return [system] + history
+    return [system] + history + [{"role": "user", "content": user_text}]
 
 def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     round_started = time.perf_counter()
@@ -192,10 +195,13 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
-    s.history = (list(s.history) + [
-        {"role": "user", "content": user_text.strip() or "(silence)"},
-        {"role": "assistant", "content": reply},
-    ])[-40:]
+    history = list(s.history)
+    # handle_turn persists the customer turn before tool handlers can commit
+    # state/events. Keep a fallback for direct finalize() callers/tests.
+    if not history or history[-1].get("role") != "user" or history[-1].get("content") != (user_text.strip() or "(silence)"):
+        history.append({"role": "user", "content": user_text.strip() or "(silence)"})
+    history.append({"role": "assistant", "content": reply})
+    s.history = history[-40:]
     commit_started = time.perf_counter()
     db.commit()
     logger.info(
@@ -216,6 +222,11 @@ def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnRe
     user_text = (user_text or "").strip()
     precheck_started = time.perf_counter()
     reply = precheck(db, s, user_text)
+    # Save the customer turn before any tool handler can commit a state/event.
+    # This closes the crash window where a persisted tool event lacks its turn.
+    if s.state != State.ENDED.value:
+        s.history = (list(s.history) + [{"role": "user", "content": user_text or "(silence)"}])[-40:]
+        db.commit()
     logger.info(
         "LATENCY handle_turn_start session_id=%s state=%s user_chars=%d precheck_ms=%d precheck_hit=%s max_tool_rounds=%d",
         s.id, s.state, len(user_text), round((time.perf_counter() - precheck_started) * 1000),

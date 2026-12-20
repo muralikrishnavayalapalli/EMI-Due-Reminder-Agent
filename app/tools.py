@@ -90,6 +90,10 @@ def log_event(db, s: CallSession, type_: str, payload: dict) -> None:
 """
 gracefully wrap up a call session by updating its status, setting timestamps, and logging the final outcome."""
 def end_call(db, s: CallSession, status: str, notes: str = "") -> None:
+    # Terminal sessions are immutable: avoid overwriting disposition/timestamp
+    # or emitting a second DISPOSITION event on repeated end requests.
+    if s.state == State.ENDED.value:
+        return
     s.state = next_state(State(s.state), "ended").value
     s.disposition = status   # final outcome, status, or categorization of a call
     s.ended_at = utcnow()

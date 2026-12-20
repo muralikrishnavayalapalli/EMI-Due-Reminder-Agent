@@ -208,3 +208,20 @@ def test_llm_notes_are_labelled(db, verified_call):
     execute_tool(db, verified_call, "mark_disposition", {"status": "DISPUTED", "notes": "hello"})
     ev = events(db, verified_call, "DISPOSITION")[0]
     assert ev.payload["notes"] == "[LLM-written] hello"
+
+
+def test_end_call_is_idempotent_preserving_original_terminal_fields(db, verified_call):
+    from app.tools import end_call
+    from app.models import utcnow
+    end_call(db, verified_call, "ALREADY_PAID", "first finish")
+    original_ended_at = verified_call.ended_at
+    original_disposition = verified_call.disposition
+    original_count = len(events(db, verified_call, "DISPOSITION"))
+
+    end_call(db, verified_call, "DO_NOT_CALL", "repeat finish")
+
+    assert verified_call.state == "ENDED"
+    assert verified_call.ended_at == original_ended_at
+    assert verified_call.disposition == original_disposition == "ALREADY_PAID"
+    assert len(events(db, verified_call, "DISPOSITION")) == original_count == 1
+    assert verified_call.customer.do_not_call is False

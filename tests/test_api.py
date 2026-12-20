@@ -74,3 +74,20 @@ def test_dnc_flow_metrics_and_blocking(client):
 
     # the customer is now on the do-not-call list
     assert client.post("/calls", json={"account_id": "ACC-88392"}).status_code == 403
+
+
+def test_reconciliation_report_is_key_protected_and_read_only(client, call):
+    from app.models import CallEvent
+    assert client.get("/reconciliation").status_code == 401
+    before_state = call.state
+    before_history = list(call.history)
+    before_event_count = db_event_count = 0
+    report = client.get("/reconciliation", headers=KEY)
+    assert report.status_code == 200
+    body = report.json()
+    assert body["read_only"] is True
+    assert "stale_active_sessions" in body
+    assert "terminal_sessions_missing_fields" in body
+    assert "session_event_mismatches" in body
+    assert "duplicate_or_conflicting_disposition_events" in body
+    assert call.state == before_state and call.history == before_history

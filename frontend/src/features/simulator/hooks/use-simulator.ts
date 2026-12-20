@@ -11,7 +11,7 @@ function message(role: TranscriptMessage['role'], text: string, status: Transcri
 
 export function useSimulator() {
   const hydrated = useRef(false)
-  const creationLock = useRef(false)
+  const creationLock = useRef(false)\n  const creationRequestId = useRef<string | null>(null)
   const turnLock = useRef(false)
   const [accountId, setAccountId] = useState('')
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -24,7 +24,7 @@ export function useSimulator() {
   const [uncertainty, setUncertainty] = useState<SessionUncertainty>(null)
   const [lastAudioResponseJson, setLastAudioResponseJson] = useState<Record<string, unknown> | null>(null)
 
-  const createMutation = useMutation({ mutationFn: startConversation, retry: false })
+  const createMutation = useMutation({ mutationFn: ({ account, requestId }: { account: string; requestId: string }) => startConversation(account, requestId), retry: false })
   const turnMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => submitTextTurn(id, text), retry: false })
   const audioMutation = useMutation({ mutationFn: ({ id, audio }: { id: string; audio: Blob }) => submitAudioTurn(id, audio), retry: false })
   const activeOrUncertain = status === 'active' || uncertainty !== null
@@ -105,7 +105,7 @@ export function useSimulator() {
   }, [sessionId, status, uncertainty, turnMutation, audioMutation])
 
   const acknowledgeUncertainSession = () => { setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null) }
-  const startFreshSession = () => { setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null); setDisposition(null); setHoldSeconds(0) }
+  const startFreshSession = () => { creationRequestId.current = null; sessionStorage.removeItem('emi-simulator-creation-request'); setUncertainty(null); setError(null); setStatus('idle'); setSessionId(null); setMessages([]); setAgentState(null); setDisposition(null); setHoldSeconds(0) }
 
   return {
     accountId, setAccountId, sessionId, agentState, messages, status, disposition, holdSeconds, error, uncertainty, lastAudioResponseJson,

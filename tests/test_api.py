@@ -34,6 +34,28 @@ def test_account_id_is_case_insensitive(client):
     assert client.post("/calls", json={"account_id": "  Acc-88392 "}).status_code == 200
 
 
+def test_call_creation_request_id_reuses_session(client):
+    first = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-001",
+    })
+    retry = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-001",
+    })
+    fresh = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-002",
+    })
+
+    assert first.status_code == retry.status_code == fresh.status_code == 200
+    assert first.json()["session_id"] == retry.json()["session_id"]
+    assert retry.json()["reused"] is True
+    assert fresh.json()["session_id"] != first.json()["session_id"]
+    assert fresh.json()["reused"] is False
+    assert client.get("/health").json() == {"status": "ok"}
+
+
 def test_dnc_flow_metrics_and_blocking(client):
     r = client.post("/calls", json={"account_id": "ACC-88392"})
     assert r.status_code == 200

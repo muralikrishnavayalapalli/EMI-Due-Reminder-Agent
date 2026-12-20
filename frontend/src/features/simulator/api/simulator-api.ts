@@ -124,7 +124,7 @@ function getErrorMessage(payload: unknown, status: number): string {
   return status >= 500 ? 'The service could not confirm the request outcome.' : 'The request could not be completed.'
 }
 
-function isStartConversationResponse(value: unknown): value is {
+function formatErrorValue(value: unknown): string {\n  if (typeof value === 'string') return value\n  if (value === null || typeof value === 'number' || typeof value === 'boolean') return String(value)\n  try { return JSON.stringify(value) } catch { return 'Unrecognized error detail' }\n}\n\nfunction isStartConversationResponse(value: unknown): value is {
   session_id: string
   reply: string
   state: AgentState

@@ -1,5 +1,7 @@
 import logging
 import json
+import time
+import uuid
 from dataclasses import dataclass
 from datetime import date
 from groq import GroqError
@@ -90,9 +92,19 @@ def build_messages(s: CallSession, user_text: str) -> list[dict]:
     return [system] + list(s.history)[-20:] + [{"role": "user", "content": user_text}]
 
 def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
+    round_id = uuid.uuid4().hex[:8]
+    llm_started = time.perf_counter()
+    tool_schemas = schemas_for_state(State(s.state))
+    schema_ms = round((time.perf_counter() - llm_started) * 1000)
+    provider_started = time.perf_counter()
     try:
-        response = llm(messages, schemas_for_state(State(s.state)))
+        response = llm(messages, tool_schemas)
+        provider_ms = round((time.perf_counter() - provider_started) * 1000)
+        usage = getattr(response, "usage", None)
+        logger.info("LATENCY llm_round round_id=%s session_id=%s state=%s message_count=%d tool_schema_count=%d schema_ms=%d provider_ms=%d finish_reason=%s tool_call_count=%d prompt_tokens=%s completion_tokens=%s", round_id, s.id, s.state, len(messages), len(tool_schemas), schema_ms, provider_ms, getattr(response.choices[0], "finish_reason", None), len(getattr(response.choices[0].message, "tool_calls", None) or []), getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
     except GroqError as exc:
+        provider_ms = round((time.perf_counter() - provider_started) * 1000)
+        logger.warning("LATENCY llm_round_error round_id=%s session_id=%s state=%s provider_ms=%d error_type=%s", round_id, s.id, s.state, provider_ms, type(exc).__name__)
         logger.warning("LLM call failed: %r", exc)
         return FALLBACK_REPLY, messages
     msg = response.choices[0].message
@@ -114,20 +126,29 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
         } for tc in msg.tool_calls],
     }]
 
-    for tc in msg.tool_calls:
+    for tool_index, tc in enumerate(msg.tool_calls, start=1):
+        tool_started = time.perf_counter()
+        check_started = time.perf_counter()
         try:
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
             args = {}
         problem = check_tool_request(tc.function.name, args, messages, date.today())
+        check_ms = round((time.perf_counter() - check_started) * 1000)
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,
             })
+            commit_started = time.perf_counter()
             db.commit()
+            blocked_commit_ms = round((time.perf_counter() - commit_started) * 1000)
             result = {"ok": False, "error": problem}
         else:
+            blocked_commit_ms = 0
+            execute_started = time.perf_counter()
             result = execute_tool(db, s, tc.function.name, args)
+            execute_ms = round((time.perf_counter() - execute_started) * 1000)
+        logger.info("LATENCY tool round_id=%s session_id=%s state=%s round_tool_index=%d tool_name=%s arg_key_count=%d arg_keys=%s validation_ms=%d execute_ms=%s blocked_commit_ms=%d total_ms=%d blocked=%s result_ok=%s", round_id, s.id, s.state, tool_index, tc.function.name, len(args), sorted(args.keys()), check_ms, locals().get("execute_ms", None), blocked_commit_ms, round((time.perf_counter() - tool_started) * 1000), bool(problem), result.get("ok", None))
         messages.append({
             "role": "tool",
             "tool_call_id": tc.id,
@@ -154,7 +175,9 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
         {"role": "user", "content": user_text.strip() or "(silence)"},
         {"role": "assistant", "content": reply},
     ])[-40:]
+    commit_started = time.perf_counter()
     db.commit()
+    logger.info("LATENCY final_db_commit session_id=%s commit_ms=%d state=%s history_items=%d", s.id, round((time.perf_counter() - commit_started) * 1000), s.state, len(s.history))
     return TurnResult(
         reply=reply,
         state=s.state,
@@ -165,14 +188,25 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 
 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
+    turn_id = uuid.uuid4().hex[:12]
+    turn_started = time.perf_counter()
     user_text = (user_text or "").strip()
+    precheck_started = time.perf_counter()
     reply = precheck(db, s, user_text)
+    logger.info("LATENCY handle_turn_start turn_id=%s session_id=%s state=%s user_chars=%d max_tool_rounds=%d precheck_ms=%d precheck_hit=%s", turn_id, s.id, s.state, len(user_text), config.MAX_TOOL_ROUNDS, round((time.perf_counter() - precheck_started) * 1000), reply is not None)
     if reply is None:
+        build_started = time.perf_counter()
         messages = build_messages(s, user_text)
-        for _ in range(config.MAX_TOOL_ROUNDS):
+        logger.info("LATENCY build_messages turn_id=%s session_id=%s message_count=%d build_ms=%d", turn_id, s.id, len(messages), round((time.perf_counter() - build_started) * 1000))
+        for round_index in range(config.MAX_TOOL_ROUNDS):
+            round_started = time.perf_counter()
             reply, messages = llm_round(db, s, messages, llm)
+            logger.info("LATENCY turn_round turn_id=%s session_id=%s round_index=%d round_ms=%d reply_ready=%s message_count=%d", turn_id, s.id, round_index + 1, round((time.perf_counter() - round_started) * 1000), reply is not None, len(messages))
             if reply is not None:
                 break
         # If every round ran tools (reply is None), finalize uses FALLBACK_REPLY.
-    return finalize(db, s, user_text, reply)
+    finalize_started = time.perf_counter()
+    result = finalize(db, s, user_text, reply)
+    logger.info("LATENCY handle_turn_end turn_id=%s session_id=%s total_ms=%d finalize_including_commit_ms=%d llm_rounds=%d reply_chars=%d final_state=%s", turn_id, s.id, round((time.perf_counter() - turn_started) * 1000), round((time.perf_counter() - finalize_started) * 1000), locals().get("round_index", -1) + 1 if reply is None else locals().get("round_index", -1) + 1, len(result.reply), result.state)
+    return result
 

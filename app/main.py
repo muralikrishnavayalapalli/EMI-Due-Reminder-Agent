@@ -52,7 +52,7 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
     if request_id:
         marker = db.scalar(
             select(CallEvent).where(
-                CallEvent.type == "SESSION_CREATE_REQUEST",
+                CallEvent.type == "CREATE_REQ",
                 CallEvent.payload["creation_request_id"].as_string() == request_id,
             )
         )

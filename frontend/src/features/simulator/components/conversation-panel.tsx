@@ -1,6 +1,7 @@
-import { Mic, Volume2 } from 'lucide-react'
+import { Mic } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { AgentState, TranscriptMessage } from '../types/simulator-types'
+import { HandsFreeVoice } from './hands-free-voice'
 import { MessageBubble } from './message-bubble'
 import { MessageComposer } from './message-composer'
 import { SessionStatus } from './session-status'
@@ -13,6 +14,8 @@ interface ConversationPanelProps {
   holdSeconds: number
   disposition: string | null
   onSend: (text: string) => Promise<boolean>
+  onAudioTurn: (audio: Blob) => Promise<string | null>
+  lastAudioResponseJson: Record<string, unknown> | null
 }
 
 export function ConversationPanel({
@@ -23,6 +26,8 @@ export function ConversationPanel({
   holdSeconds,
   disposition,
   onSend,
+  onAudioTurn,
+  lastAudioResponseJson,
 }: ConversationPanelProps) {
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -67,18 +72,13 @@ export function ConversationPanel({
         <div ref={endRef} />
       </div>
 
+      {lastAudioResponseJson && <details className="audio-response-debug"><summary>Last voice request — exact response JSON</summary><pre>{JSON.stringify(lastAudioResponseJson, null, 2)}</pre></details>}
+
       <MessageComposer disabled={disabled} onSend={onSend} />
 
       <div className="mode-row">
-        <span>
-          <Mic size={15} />
-          Push-to-talk
-        </span>
-        <span>
-          <Volume2 size={15} />
-          Hands-free voice
-        </span>
-        <span>Available in a future milestone</span>
+        <span><Mic size={15} /> Push-to-talk (type or send a turn)</span>
+        <HandsFreeVoice disabled={disabled} onAudioTurn={onAudioTurn} />
       </div>
     </section>
   )

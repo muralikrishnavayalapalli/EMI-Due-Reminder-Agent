@@ -61,6 +61,40 @@ def test_engine_blocks_a_proposed_date_when_the_customer_is_unsure(db, verified_
     assert verified_call.ptp_logged is False
 
 
+def test_engine_tool_round_exhaustion_after_ptp_keeps_confirmation_open(db, verified_call, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "MAX_TOOL_ROUNDS", 1)
+    promised = tomorrow_iso()
+    llm = ScriptedLLM(tool("log_promise_to_pay", {"ptp_date": promised, "amount": 8499}))
+    result = handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
+    assert verified_call.ptp_logged is True
+    assert result.ended is False
+    assert "Please confirm" in result.reply
+    assert verified_call.disposition is None
+
+
+def test_engine_does_not_accept_ptp_agreed_without_a_customer_yes(db, verified_call):
+    from app.models import CallEvent
+    promised = tomorrow_iso()
+    handle_turn(
+        db, verified_call, "I will pay tomorrow",
+        llm=ScriptedLLM(
+            tool("log_promise_to_pay", {"ptp_date": promised, "amount": 8499}),
+            text(f"I have recorded {promised} for ₹8,499. Is that correct?"),
+        ),
+    )
+    result = handle_turn(
+        db, verified_call, "No, that is not correct.",
+        llm=ScriptedLLM(
+            tool("mark_disposition", {"status": "PTP_AGREED"}),
+            text("Your promise is confirmed. Goodbye."),
+        ),
+    )
+    assert result.ended is False
+    assert verified_call.state == "NEGOTIATING"
+    assert db.query(CallEvent).filter_by(session_id=verified_call.id, type="DISPOSITION").count() == 0
+
+
 def test_a_relative_answering_ends_the_call_without_the_llm(db, call):
     r = handle_turn(db, call, "Yes, But it was her father, she was eating, was it any urgent ?",
                     llm=ScriptedLLM())
@@ -85,3 +119,16 @@ def test_a_rate_reduction_request_cannot_end_as_disputed_without_escalation(db, 
     )
     r = handle_turn(db, verified_call, "i want to reduce the interest rate 1%", llm=llm)
     assert r.ended and r.disposition == "HARDSHIP_ESCALATED"
+
+def test_customer_turn_is_persisted_before_tool_commit_and_not_duplicated(db, verified_call):
+    from app.models import CallEvent
+    llm = ScriptedLLM(
+        tool("log_promise_to_pay", {"ptp_date": tomorrow_iso(), "amount": 8499}),
+        text("I recorded that. Is it correct?"),
+    )
+    handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
+    history = verified_call.history
+    user_turns = [item for item in history if item == {"role": "user", "content": "I will pay tomorrow"}]
+    assert len(user_turns) == 1
+    assert history[-1]["role"] == "assistant"
+    assert db.query(CallEvent).filter_by(session_id=verified_call.id, type="PTP").count() == 1

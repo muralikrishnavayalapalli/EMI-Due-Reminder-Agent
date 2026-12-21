@@ -1,5 +1,6 @@
 import logging
 import json
+import time
 from dataclasses import dataclass
 from datetime import date
 from groq import GroqError
@@ -9,15 +10,13 @@ from app.guardrails import (
     DNC_RE, HOLD_RE, SAFE_GOODBYE, THIRD_PARTY_RE, clean_reply, fix_weekdays,
     is_abusive, sanitize_pre_auth_reply, tidy_reply,
 )
-from app.core import get_history_buffer, get_utterance_buffer, clear_utterance_buffer
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
-from app.constants import START_FRAME_COUNT, BARGE_FRAME_COUNT
-from app.audio_pipeline import recover_pre_roll as audio_pipeline_recover_pre_roll
+from app.observability import record, span
 
 logger = logging.getLogger("EMI_Agent")
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
@@ -32,7 +31,7 @@ class TurnResult:
     disposition: str | None
     hold_seconds: int = 0
 
-def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
+def start_call(db: Session, customer: Customer, creation_request_id: str | None = None) -> tuple[CallSession, str]:
     opening = (
         "Hello, this is your EMI reminder service calling. "
         f"Am I speaking with {customer.full_name}?"
@@ -44,6 +43,15 @@ def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
     )
     session.customer = customer
     db.add(session)
+    db.flush()
+    # Keep the retry key in the same transaction as the session. If the
+    # response is lost, POST /calls can find and return this session.
+    if creation_request_id:
+        db.add(CallEvent(
+            session_id=session.id,
+            type="CREATE_REQ",
+            payload={"creation_request_id": creation_request_id},
+        ))
     db.commit()
     return session, opening
 
@@ -90,14 +98,36 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
 
 def build_messages(s: CallSession, user_text: str) -> list[dict]:
     system = {"role": "system", "content": build_system_prompt(s)}
-    return [system] + list(s.history)[-20:] + [{"role": "user", "content": user_text}]
+    history = list(s.history)[-20:]
+    if history and history[-1].get("role") == "user" and history[-1].get("content") == user_text:
+        return [system] + history
+    return [system] + history + [{"role": "user", "content": user_text}]
 
 def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
+    round_started = time.perf_counter()
+    schemas = schemas_for_state(State(s.state))
+    provider_started = time.perf_counter()
     try:
-        response = llm(messages, schemas_for_state(State(s.state)))
+        with span("agent.llm", {"stage": "llm", "message_count": len(messages), "schema_count": len(schemas)}):
+            response = llm(messages, schemas)
+        provider_ms = round((time.perf_counter() - provider_started) * 1000)
     except GroqError as exc:
-        logger.warning("LLM call failed: %r", exc)
+        provider_ms = round((time.perf_counter() - provider_started) * 1000)
+        logger.warning(
+            "LATENCY llm_round session_id=%s state=%s message_count=%d tool_schema_count=%d provider_ms=%d error_type=%s",
+            s.id, s.state, len(messages), len(schemas), provider_ms, type(exc).__name__,
+        )
         return FALLBACK_REPLY, messages
+
+    usage = getattr(response, "usage", None)
+    msg = response.choices[0].message
+    logger.info(
+        "LATENCY llm_round session_id=%s state=%s message_count=%d tool_schema_count=%d provider_ms=%d finish_reason=%s tool_call_count=%d prompt_tokens=%s completion_tokens=%s",
+        s.id, s.state, len(messages), len(schemas), provider_ms,
+        getattr(response.choices[0], "finish_reason", None),
+        len(getattr(msg, "tool_calls", None) or []),
+        getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None),
+    )
     msg = response.choices[0].message
     if getattr(response.choices[0], "finish_reason", None) == "length":
         logger.warning("LLM reply was cut off by max_tokens")
@@ -117,20 +147,36 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
         } for tc in msg.tool_calls],
     }]
 
-    for tc in msg.tool_calls:
+    for tool_index, tc in enumerate(msg.tool_calls, start=1):
+        tool_started = time.perf_counter()
+        validation_started = time.perf_counter()
         try:
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
             args = {}
         problem = check_tool_request(tc.function.name, args, messages, date.today())
+        validation_ms = round((time.perf_counter() - validation_started) * 1000)
+        execute_ms = None
+        blocked_commit_ms = 0
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,
             })
+            commit_started = time.perf_counter()
             db.commit()
+            blocked_commit_ms = round((time.perf_counter() - commit_started) * 1000)
             result = {"ok": False, "error": problem}
         else:
-            result = execute_tool(db, s, tc.function.name, args)
+            execute_started = time.perf_counter()
+            with span("agent.tool", {"stage": "tool", "tool_name": tc.function.name}):
+                result = execute_tool(db, s, tc.function.name, args)
+            execute_ms = round((time.perf_counter() - execute_started) * 1000)
+        logger.info(
+            "LATENCY tool session_id=%s state=%s round_tool_index=%d tool_name=%s arg_keys=%s validation_ms=%d execute_ms=%s blocked_commit_ms=%d total_ms=%d blocked=%s result_ok=%s",
+            s.id, s.state, tool_index, tc.function.name, sorted(args.keys()), validation_ms,
+            execute_ms, blocked_commit_ms, round((time.perf_counter() - tool_started) * 1000),
+            bool(problem), result.get("ok", None),
+        )
         messages.append({
             "role": "tool",
             "tool_call_id": tc.id,
@@ -153,11 +199,19 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
-    s.history = (list(s.history) + [
-        {"role": "user", "content": user_text.strip() or "(silence)"},
-        {"role": "assistant", "content": reply},
-    ])[-40:]
+    history = list(s.history)
+    # handle_turn persists the customer turn before tool handlers can commit
+    # state/events. Keep a fallback for direct finalize() callers/tests.
+    if not history or history[-1].get("role") != "user" or history[-1].get("content") != (user_text.strip() or "(silence)"):
+        history.append({"role": "user", "content": user_text.strip() or "(silence)"})
+    history.append({"role": "assistant", "content": reply})
+    s.history = history[-40:]
+    commit_started = time.perf_counter()
     db.commit()
+    logger.info(
+        "LATENCY final_db_commit session_id=%s commit_ms=%d state=%s history_items=%d",
+        s.id, round((time.perf_counter() - commit_started) * 1000), s.state, len(s.history),
+    )
     return TurnResult(
         reply=reply,
         state=s.state,
@@ -168,20 +222,63 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 
 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
+    turn_started = time.perf_counter()
     user_text = (user_text or "").strip()
+    # Save the customer turn before precheck or tool handlers can commit a
+    # state/event. This closes the crash window where a persisted event lacks
+    # the customer turn that caused it.
+    if s.state != State.ENDED.value:
+        s.history = (list(s.history) + [{"role": "user", "content": user_text or "(silence)"}])[-40:]
+        db.commit()
+    precheck_started = time.perf_counter()
     reply = precheck(db, s, user_text)
+    logger.info(
+        "LATENCY handle_turn_start session_id=%s state=%s user_chars=%d precheck_ms=%d precheck_hit=%s max_tool_rounds=%d",
+        s.id, s.state, len(user_text), round((time.perf_counter() - precheck_started) * 1000),
+        reply is not None, config.MAX_TOOL_ROUNDS,
+    )
+    round_count = 0
     if reply is None:
+        build_started = time.perf_counter()
         messages = build_messages(s, user_text)
-        for _ in range(config.MAX_TOOL_ROUNDS):
+        logger.info(
+            "LATENCY build_messages session_id=%s message_count=%d build_ms=%d",
+            s.id, len(messages), round((time.perf_counter() - build_started) * 1000),
+        )
+        for round_count in range(1, config.MAX_TOOL_ROUNDS + 1):
+            round_started = time.perf_counter()
             reply, messages = llm_round(db, s, messages, llm)
+            logger.info(
+                "LATENCY turn_round session_id=%s round_index=%d round_ms=%d reply_ready=%s message_count=%d",
+                s.id, round_count, round((time.perf_counter() - round_started) * 1000),
+                reply is not None, len(messages),
+            )
             if reply is not None:
                 break
-        # If every round ran tools (reply is None), finalize uses FALLBACK_REPLY.
-    return finalize(db, s, user_text, reply)
+        # If every round ran tools, keep a recorded promise awaiting confirmation.
+        if reply is None:
+            if s.ptp_logged:
+                reply = (
+                    "I have recorded your payment promise. Please confirm the "
+                    "recorded date and amount before I close the call."
+                )
+                logger.warning(
+                    "PTP workflow reached MAX_TOOL_ROUNDS after recording; confirmation is still required "
+                    "session_id=%s rounds=%d", s.id, round_count,
+                )
+            else:
+                reply = FALLBACK_REPLY
+                logger.warning(
+                    "Tool rounds exhausted without a final assistant response "
+                    "session_id=%s rounds=%d", s.id, round_count,
+                )
+    finalize_started = time.perf_counter()
+    result = finalize(db, s, user_text, reply)
+    logger.info(
+        "LATENCY handle_turn_end session_id=%s total_ms=%d finalize_ms=%d llm_round_count=%d reply_chars=%d final_state=%s",
+        s.id, round((time.perf_counter() - turn_started) * 1000),
+        round((time.perf_counter() - finalize_started) * 1000), round_count,
+        len(result.reply), result.state,
+    )
+    return result
 
-def recover_pre_roll(session_id: str, start_frame: int, end_frame: int) -> None:
-    """
-    Recover PCM frames from the per-session HistoryBuffer and append them to the
-    active utterance buffer for the given session.
-    """
-    audio_pipeline_recover_pre_roll(session_id, start_frame, end_frame)

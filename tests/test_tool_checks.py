@@ -59,11 +59,21 @@ def test_in_n_days():
 
 def test_ordinals_and_months():
     assert dates("on the 25th") == {d(2026, 10, 25)}
-    assert dates("on the 5th") == {d(2026, 11, 5)}
+    assert dates("on the 5th") == {d(2026, 10, 5)}
     assert dates("25 october") == {d(2026, 10, 25)}
     assert dates("october 25th") == {d(2026, 10, 25)}
-    assert dates("5 october") == {d(2027, 10, 5)}
+    assert dates("5 october") == {d(2026, 10, 5)}
     assert dates("2026-10-25") == {d(2026, 10, 25)}
+
+
+def test_past_explicit_month_day_is_not_rolled_into_next_year():
+    today = d(2026, 12, 20)
+    assert dates("I will pay on December 15", today=today) == {d(2026, 12, 15)}
+
+
+def test_past_explicit_day_of_month_is_not_rolled_into_next_month():
+    today = d(2026, 12, 20)
+    assert dates("I will pay on the 15th", today=today) == {d(2026, 12, 15)}
 
 
 def test_no_date_in_these_chat_lines():
@@ -87,6 +97,24 @@ def test_ptp_blocked_when_friday_became_the_28th():
 
 def test_ptp_allowed_when_the_date_matches():
     assert ptp_check("2026-10-23", [user("I will pay on Friday")]) is None
+
+
+def test_past_explicit_december_15_requires_clarification_not_2027_rollover():
+    today = d(2026, 12, 20)
+    msg = [user("I will pay on December 15")]
+    err = check_tool_request(
+        "log_promise_to_pay", {"ptp_date": "2026-12-15", "amount": 8499}, msg, today
+    )
+    assert err and "already in the past" in err and "Do not change its year" in err
+
+
+def test_date_disagreement_is_rejected():
+    today = d(2026, 10, 21)
+    msg = [user("I will pay on October 25")]
+    err = check_tool_request(
+        "log_promise_to_pay", {"ptp_date": "2026-10-28", "amount": 8499}, msg, today
+    )
+    assert err and "does not match" in err and "2026-10-25" in err
 
 
 def test_assistant_words_alone_never_count():
@@ -156,8 +184,48 @@ def test_ptp_agreed_blocked_in_the_same_turn_as_the_ptp():
     assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
 
 
-def test_ptp_agreed_allowed_in_a_later_turn():
-    msgs = [{"role": "tool", "content": '{"ok": true, "ptp_id": "PTP-1234"}'}, user("yes, thanks")]
+def test_ptp_agreed_allowed_only_after_readback_and_clear_yes():
+    msgs = [
+        agent("I have recorded October 22 for ₹8,499. Is that correct?"),
+        user("yes, thanks"),
+    ]
+    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
+
+
+def test_ptp_agreed_rejected_when_customer_says_no():
+    msgs = [
+        agent("I have recorded October 22 for ₹8,499. Is that correct?"),
+        user("No, that is not correct."),
+    ]
+    err = check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
+    assert err and "clearly say yes" in err
+
+
+def test_ptp_agreed_rejected_without_confirmation_readback():
+    msgs = [agent("I recorded your payment promise."), user("yes")]
+    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
+
+
+def test_ptp_confirmation_accepts_affirmative_with_frustration():
+    msgs = [
+        agent("You have promised to pay ₹8,499 on December 23. Is that correct?"),
+        user("Yes, yes, yes, how many times are you to say yes?"),
+    ]
+    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
+
+
+def test_ptp_confirmation_rejects_noisy_or_off_script_transcript():
+    readback = agent("You have promised to pay ₹8,499 on December 23. Is that correct?")
+    for reply in ["Peace", "next slide"]:
+        msgs = [readback, user(reply)]
+        assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
+
+
+def test_ptp_confirmation_accepts_yes_with_explicit_end_call_request():
+    msgs = [
+        agent("You have promised to pay ₹8,499 on December 23. Is that correct?"),
+        user("Yes, I said I will pay on December 23. Is it okay? Could you end the call?"),
+    ]
     assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
 
 

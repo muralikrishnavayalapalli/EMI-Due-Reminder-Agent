@@ -120,6 +120,7 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
     first = execute_tool(
         db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499}
     )
+    original_ptp_id = first["ptp_id"]
     second = execute_tool(
         db,
         verified_call,
@@ -129,7 +130,10 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
     assert first["ok"] is True
     assert second["ok"] is False
     assert "already recorded" in second["error"]
+    assert verified_call.ptp_logged is True
+    assert events(db, verified_call, "PTP")[0].payload["ptp_id"] == original_ptp_id
     assert len(events(db, verified_call, "PTP")) == 1
+    assert events(db, verified_call)[-1].type == "BLOCKED_TOOL"
 
 
 # ---------- escalation ----------
@@ -151,6 +155,7 @@ def test_invalid_escalation_reason_is_rejected(db, verified_call):
 def test_ptp_agreed_requires_a_logged_ptp(db, verified_call):
     r = execute_tool(db, verified_call, "mark_disposition", {"status": "PTP_AGREED"})
     assert r["ok"] is False and verified_call.state == "NEGOTIATING"
+    assert events(db, verified_call, "BLOCKED_TOOL")
 
 
 def test_financial_status_not_allowed_before_verification(db, call):
@@ -170,6 +175,28 @@ def test_happy_path_without_any_payment_link(db, verified_call):
     assert [e.type for e in events(db, verified_call)] == ["PTP", "DISPOSITION"]
 
 
+def test_blocked_ptp_then_recorded_ptp_then_disposition_event_order(db, verified_call):
+    blocked = execute_tool(
+        db, verified_call, "log_promise_to_pay",
+        {"ptp_date": FUTURE, "amount": 100},
+    )
+    assert blocked["ok"] is False
+
+    recorded = execute_tool(
+        db, verified_call, "log_promise_to_pay",
+        {"ptp_date": FUTURE, "amount": 8499},
+    )
+    assert recorded["ok"] is True
+
+    ended = execute_tool(
+        db, verified_call, "mark_disposition", {"status": "PTP_AGREED"}
+    )
+    assert ended["ok"] is True
+    assert [event.type for event in events(db, verified_call)] == [
+        "BLOCKED_TOOL", "PTP", "DISPOSITION"
+    ]
+
+
 def test_disputed_requires_an_escalation_first(db, verified_call):
     r = execute_tool(db, verified_call, "mark_disposition", {"status": "DISPUTED"})
     assert r["ok"] is False and "escalate_to_agent" in r["error"]
@@ -184,3 +211,20 @@ def test_llm_notes_are_labelled(db, verified_call):
     execute_tool(db, verified_call, "mark_disposition", {"status": "DISPUTED", "notes": "hello"})
     ev = events(db, verified_call, "DISPOSITION")[0]
     assert ev.payload["notes"] == "[LLM-written] hello"
+
+
+def test_end_call_is_idempotent_preserving_original_terminal_fields(db, verified_call):
+    from app.tools import end_call
+    from app.models import utcnow
+    end_call(db, verified_call, "ALREADY_PAID", "first finish")
+    original_ended_at = verified_call.ended_at
+    original_disposition = verified_call.disposition
+    original_count = len(events(db, verified_call, "DISPOSITION"))
+
+    end_call(db, verified_call, "DO_NOT_CALL", "repeat finish")
+
+    assert verified_call.state == "ENDED"
+    assert verified_call.ended_at == original_ended_at
+    assert verified_call.disposition == original_disposition == "ALREADY_PAID"
+    assert len(events(db, verified_call, "DISPOSITION")) == original_count == 1
+    assert verified_call.customer.do_not_call is False

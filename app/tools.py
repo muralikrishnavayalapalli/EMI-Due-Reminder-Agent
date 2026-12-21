@@ -90,6 +90,10 @@ def log_event(db, s: CallSession, type_: str, payload: dict) -> None:
 """
 gracefully wrap up a call session by updating its status, setting timestamps, and logging the final outcome."""
 def end_call(db, s: CallSession, status: str, notes: str = "") -> None:
+    # Terminal sessions are immutable: avoid overwriting disposition/timestamp
+    # or emitting a second DISPOSITION event on repeated end requests.
+    if s.state == State.ENDED.value:
+        return
     s.state = next_state(State(s.state), "ended").value
     s.disposition = status   # final outcome, status, or categorization of a call
     s.ended_at = utcnow()
@@ -128,7 +132,9 @@ def _verify(db, s: CallSession, raw: dict) -> dict:
     }
 
 def _ptp(db, s: CallSession, raw: dict) -> dict:
-    """responsible for validating and recording when a customer agrees to pay their overdue amount by a specific date."""
+    """Validate and record one customer-authorized promise to pay."""
+    if not s.verified or s.state != State.NEGOTIATING.value:
+        return {"ok": False, "error": "Customer must be verified and in NEGOTIATING state."}
     if s.ptp_logged:
         return {
             "ok": False,
@@ -210,6 +216,14 @@ def execute_tool(db, s: CallSession, name: str, raw_args: dict) -> dict:
         db.commit()
         return {"ok": False, "error": f"Tool {name} is not allowed in state {s.state}"}
     try:
-        return HANDLERS[tool](db, s, raw_args)
+        result = HANDLERS[tool](db, s, raw_args)
     except ValidationError as e:
-        return {"ok": False, "error": f"Invalid arguments: {str(e)[:300]}"}
+        result = {"ok": False, "error": f"Invalid arguments: {str(e)[:300]}"}
+    if result.get("ok") is False and tool in {Tool.LOG_PTP, Tool.MARK_DISPOSITION}:
+        log_event(db, s, "BLOCKED_TOOL", {
+            "tool": name,
+            "state": s.state,
+            "reason": result.get("error", "Tool request rejected"),
+        })
+        db.commit()
+    return result

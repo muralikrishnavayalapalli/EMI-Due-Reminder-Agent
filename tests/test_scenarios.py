@@ -135,10 +135,13 @@ def test_full_happy_path_call(db, call):
 
     t3 = handle_turn(db, call, "I can pay in 3 days", llm=ScriptedLLM(
         tool("log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499}),
-        text("Recorded. Please pay through the lender's official app or website.")))
+        text(f"I have recorded your promise to pay ₹8,499 on {FUTURE}. "
+             "Is that correct? Please confirm."
+             )
+        ))
     assert t3.state == "NEGOTIATING" and call.ptp_logged is True
 
-    t4 = handle_turn(db, call, "Thanks, bye", llm=ScriptedLLM(
+    t4 = handle_turn(db, call, "Yes, that's correct", llm=ScriptedLLM(
         tool("mark_disposition", {"status": "PTP_AGREED"}),
         text("Thank you for your time. Goodbye.")))
     assert t4.ended and t4.disposition == "PTP_AGREED"

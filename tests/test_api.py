@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from app import config
 from app.db import get_db
 from app.main import app
+from app.models import CallSession
 
 KEY = {"X-API-Key": config.ADMIN_API_KEY}
 
@@ -34,6 +35,28 @@ def test_account_id_is_case_insensitive(client):
     assert client.post("/calls", json={"account_id": "  Acc-88392 "}).status_code == 200
 
 
+def test_call_creation_request_id_reuses_session(client):
+    first = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-001",
+    })
+    retry = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-001",
+    })
+    fresh = client.post("/calls", json={
+        "account_id": "ACC-88392",
+        "creation_request_id": "workspace-create-002",
+    })
+
+    assert first.status_code == retry.status_code == fresh.status_code == 200
+    assert first.json()["session_id"] == retry.json()["session_id"]
+    assert retry.json()["reused"] is True
+    assert fresh.json()["session_id"] != first.json()["session_id"]
+    assert fresh.json()["reused"] is False
+    assert client.get("/health").json() == {"status": "ok"}
+
+
 def test_dnc_flow_metrics_and_blocking(client):
     r = client.post("/calls", json={"account_id": "ACC-88392"})
     assert r.status_code == 200
@@ -52,3 +75,20 @@ def test_dnc_flow_metrics_and_blocking(client):
 
     # the customer is now on the do-not-call list
     assert client.post("/calls", json={"account_id": "ACC-88392"}).status_code == 403
+
+
+def test_reconciliation_report_is_key_protected_and_read_only(client, call):
+    from app.models import CallEvent
+    assert client.get("/reconciliation").status_code == 401
+    before_state = call.state
+    before_history = list(call.history)
+    before_event_count = db_event_count = 0
+    report = client.get("/reconciliation", headers=KEY)
+    assert report.status_code == 200
+    body = report.json()
+    assert body["read_only"] is True
+    assert "stale_active_sessions" in body
+    assert "terminal_sessions_missing_fields" in body
+    assert "session_event_mismatches" in body
+    assert "duplicate_or_conflicting_disposition_events" in body
+    assert call.state == before_state and call.history == before_history

@@ -206,6 +206,29 @@ def test_ptp_agreed_rejected_without_confirmation_readback():
     assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
 
 
+def test_ptp_confirmation_accepts_affirmative_with_frustration():
+    msgs = [
+        agent("You have promised to pay ₹8,499 on December 23. Is that correct?"),
+        user("Yes, yes, yes, how many times are you to say yes?"),
+    ]
+    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
+
+
+def test_ptp_confirmation_rejects_noisy_or_off_script_transcript():
+    readback = agent("You have promised to pay ₹8,499 on December 23. Is that correct?")
+    for reply in ["Peace", "next slide"]:
+        msgs = [readback, user(reply)]
+        assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
+
+
+def test_ptp_confirmation_accepts_yes_with_explicit_end_call_request():
+    msgs = [
+        agent("You have promised to pay ₹8,499 on December 23. Is that correct?"),
+        user("Yes, I said I will pay on December 23. Is it okay? Could you end the call?"),
+    ]
+    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
+
+
 def test_other_tools_are_not_affected():
     assert check_tool_request("escalate_to_agent", {"reason": "DISPUTE"}, [], TODAY) is None
     assert check_tool_request("mark_disposition", {"status": "WRONG_PERSON"}, [], TODAY) is None

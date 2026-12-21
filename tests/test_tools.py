@@ -120,6 +120,7 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
     first = execute_tool(
         db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499}
     )
+    original_ptp_id = first["ptp_id"]
     second = execute_tool(
         db,
         verified_call,
@@ -129,6 +130,8 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
     assert first["ok"] is True
     assert second["ok"] is False
     assert "already recorded" in second["error"]
+    assert verified_call.ptp_logged is True
+    assert events(db, verified_call, "PTP")[0].payload["ptp_id"] == original_ptp_id
     assert len(events(db, verified_call, "PTP")) == 1
     assert events(db, verified_call)[-1].type == "BLOCKED_TOOL"
 

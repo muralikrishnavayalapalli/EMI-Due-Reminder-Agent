@@ -209,7 +209,23 @@ def ptp_confirmation_allowed(messages: list[dict], today: date) -> bool:
     if last_user <= 0:
         return False
     answer = (messages[last_user].get("content") or "").strip().lower()
-    if not AFFIRM_RE.match(answer) or UNSURE_RE.search(answer):
+    if not AFFIRM_RE.match(answer):
+        return False
+
+    # A clear affirmative can be accompanied by frustration or a request to end
+    # the call. Do not let punctuation alone invalidate that confirmation, but
+    # still reject explicit uncertainty.
+    frustration_or_close = bool(re.search(
+        r"\\b(how many times|already confirmed|i already said|repeat the same|"
+        r"end the call|end this call|hang up|please disconnect)\\b",
+        answer,
+    ))
+    explicit_uncertainty = bool(re.search(
+        r"\\b(not (completely |totally |really )?sure|might|maybe|perhaps|"
+        r"i think|i guess|don'?t know)\\b",
+        answer,
+    ))
+    if explicit_uncertainty or (UNSURE_RE.search(answer) and not frustration_or_close):
         return False
     previous_assistant = next(
         (m.get("content") or "" for m in reversed(messages[:last_user])

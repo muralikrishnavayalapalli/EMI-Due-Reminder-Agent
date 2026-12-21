@@ -216,13 +216,13 @@ def ptp_confirmation_allowed(messages: list[dict], today: date) -> bool:
     # the call. Do not let punctuation alone invalidate that confirmation, but
     # still reject explicit uncertainty.
     frustration_or_close = bool(re.search(
-        r"\\b(how many times|already confirmed|i already said|repeat the same|"
-        r"end the call|end this call|hang up|please disconnect)\\b",
+        r"\b(how many times|already confirmed|i already said|repeat the same|"
+        r"end the call|end this call|hang up|please disconnect)\b",
         answer,
     ))
     explicit_uncertainty = bool(re.search(
-        r"\\b(not (completely |totally |really )?sure|might|maybe|perhaps|"
-        r"i think|i guess|don'?t know)\\b",
+        r"\b(not (completely |totally |really )?sure|might|maybe|perhaps|"
+        r"i think|i guess|don'?t know)\b",
         answer,
     ))
     if explicit_uncertainty or (UNSURE_RE.search(answer) and not frustration_or_close):

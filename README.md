@@ -14,7 +14,7 @@
 
 **Let the model handle language. Let application code enforce the workflow.**
 
-**Main branch status:** The full-stack implementation from `development` has now been consolidated into `main`. This branch includes the React frontend, FastAPI backend, audio upload route, and PCM WebSocket route. The `development` branch remains available as the source branch/history.
+**Main branch status:** The full-stack implementation from `development` has now been consolidated into `main`. This branch includes the React frontend, FastAPI backend, and audio upload route. The `development` branch remains available as the source branch/history.
 
 [Live Dashboard](https://emi-due-reminder-agent.pages.dev) · [Backend API](https://emi-due-reminder-api.onrender.com) · [API Docs](https://emi-due-reminder-api.onrender.com/docs)
 
@@ -145,11 +145,11 @@ The application exposes state-specific tools to the LLM. The server validates ea
 | `escalate_to_agent` | Record a request for human follow-up |
 | `mark_disposition` | Record the final or permitted conversation outcome |
 
-Configured rules include a maximum of two verification attempts, a PTP date window of up to 30 days, and an amount threshold of 90%–100% of the overdue balance. The source code is authoritative for the current rules.
+Configured rules include a maximum of two verification attempts in one call, a lock after six failed checks of one customer within 24 hours across all calls, a PTP date window of up to 30 days, and an amount threshold of 90%–100% of the overdue balance. The source code is authoritative for the current rules.
 
 ### Voice-related backend components
 
-The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, a PCM WebSocket transport (`/ws/pcm/{session_id}`), and static voice UI assets served under `/ui`. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice UI, audio upload and WebSocket separately before claiming end-to-end browser voice support.
+The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, and a static voice page served under `/ui/voice.html`. It works in turns: record, upload, answer, speak. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice page and audio upload separately before claiming end-to-end browser voice support.
 
 ## 🏗️ Architecture and conversation flow
 
@@ -206,9 +206,8 @@ The primary HTTP routes include:
 | `POST` | `/calls/{session_id}/voice` | Submit audio for transcription and agent processing |
 | `GET` | `/metrics` | Read aggregate call metrics; requires `X-API-Key` |
 | `GET` | `/dispositions` | Read disposition events; requires `X-API-Key` |
-| `WS` | `/ws/pcm/{session_id}?token=...` | Receive PCM frames; checks `API_TOKEN` in the query string |
 
-Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route returns `{"status":"ok"}` without checking the database or external providers. The public `/calls` and `/calls/{session_id}/turn` routes do not implement end-user authentication; CORS is not authentication. The administrative `/metrics` and `/dispositions` routes require `X-API-Key`, while the PCM WebSocket checks `API_TOKEN` as a query parameter.
+Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route returns `{"status":"ok"}` without checking the database or external providers. The public `/calls` and `/calls/{session_id}/turn` routes do not implement end-user authentication; CORS is not authentication. The administrative `/metrics` and `/dispositions` routes require `X-API-Key`. `POST /calls` returns `429` while a customer is locked.
 
 ### Start a text conversation
 
@@ -270,9 +269,7 @@ EMI-Due-Reminder-Agent/
 │   ├── llm.py                  # Groq chat completion integration
 │   ├── voice.py                # Audio upload and transcription route
 │   ├── stt.py                  # Groq Whisper transcription client
-│   ├── websocket.py            # PCM WebSocket transport
-│   ├── core.py                 # Audio frame buffers and ingestion
-│   ├── audio_pipeline.py       # Pre-roll and utterance-buffer helpers
+│   ├── clock.py                # Current day in India
 │   ├── seed.py                 # Synthetic demo customer seeder
 │   └── ...
 ├── frontend/
@@ -437,33 +434,35 @@ These values are test fixtures only. They are not real customer records or crede
 
 ## 🧪 Tests and evaluation
 
-Run the backend test suite from the repository root:
+Install the development packages and run everything from the repository root. Neither command needs an API key:
 
 ```bash
-pytest
+pip install -r requirements-dev.txt
+python -m pytest
+python -m evals.run_eval
 ```
 
-The repository includes tests for the state machine, tool validation, guardrails, API scenarios and hybrid evaluation behavior. Tests that use a scripted fake LLM are intended to make workflow and safety checks deterministic.
+One test file needs the optional DeepEval package and is skipped without it. To include it: `pip install -r requirements-eval.txt`.
 
-### Hybrid evaluation framework
+### Agent evals
 
-The `evals/` package combines:
+| | Mocked (default) | Live (`--live`) |
+|---|---|---|
+| Model | Scripted answers, often wrong on purpose | The real Groq model |
+| Question | Does the code enforce the rules? | Does the model behave well? |
+| Cases | `evals/cases.yaml` | `evals/live_cases.yaml` |
+| Must pass | 100% | 100% of critical cases and 90% overall |
+| Runs | On every change, in CI | Only when you start it; uses your quota |
 
-- Deterministic application-specific assertions for safety and workflow outcomes.
-- Optional DeepEval semantic evaluation using a Groq-hosted judge model.
-- A YAML dataset at `evals/datasets/emi_agent_v1.yaml` containing scenarios such as pre-verification privacy, failed verification, third-party access, ambiguous PTP, confirmed PTP, unauthorized payment-link requests, hardship and abusive language.
+Categories: `state`, `tools`, `privacy`, `ptp` and `regression`.
 
-Run deterministic-only evaluation:
-
-```powershell
-.venv\Scripts\python -m evals.run_eval --deterministic-only
+```bash
+python -m evals.run_eval --category ptp --json report.json
+python -m evals.run_eval --live --repeat 3 --pause 5
+python -m evals.run_eval --live --repeat 3 --judge
 ```
 
-Run with the configured semantic judge:
-
-```powershell
-.venv\Scripts\python -m evals.run_eval
-```
+`--judge` needs `requirements-eval.txt`. The judge scores relevance for information only and never changes the result. Exit codes: `0` passed, `1` failed, `2` live run not complete.
 
 The evaluation framework is a development aid. Passing a test suite or judge score does not establish production safety, legal compliance or real-world model reliability.
 
@@ -475,11 +474,12 @@ The evaluation framework is a development aid. Passing a test suite or judge sco
 | `GROQ_API_KEY` | Groq authentication for model and transcription calls | Set privately; never commit |
 | `GROQ_MODEL` | Chat model identifier | `openai/gpt-oss-120b` in `.env.example` |
 | `ADMIN_API_KEY` | Protects `/metrics` and `/dispositions` | Replace `dev-key` with a strong secret |
-| `API_TOKEN` | Token checked by the PCM WebSocket endpoint | Replace the sample default for any exposed deployment |
 | `GROQ_STT_MODEL` | Speech transcription model | `whisper-large-v3-turbo` |
 | `GROQ_STT_LANGUAGE` | Transcription language | `en` |
 | `HOLD_SECONDS` | Maximum hold duration configured by the application | `120` |
 | `MAX_HOLDS` | Maximum permitted holds | `1` |
+| `LOCKOUT_FAILURES` | Failed identity checks of one customer before the lock | `6` |
+| `LOCKOUT_HOURS` | Time window for these failures. Use `1` for a public demo with synthetic data | `24` |
 | `FRONTEND_ORIGINS` | Comma-separated browser origins allowed by backend CORS | `https://emi-due-reminder-agent.pages.dev` |
 
 The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it separately in the Render service environment for the deployed frontend origin. The frontend additionally uses `VITE_API_BASE_URL` at build time to select the backend API origin. It is a public URL, not a secret.
@@ -488,12 +488,16 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 
 - The deployed and verified React browser workflow is the **text simulator**.
 - Call History and Escalations are currently placeholder pages; no live list data or case-management actions are wired to backend endpoints.
-- Backend audio upload, Groq Whisper transcription, PCM WebSocket transport and static voice UI assets exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
+- Backend audio upload, Groq Whisper transcription and a static voice page exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
 - `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.
 - The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.
 - The current database schema is initialized with `create_all()`; a production migration strategy is still needed.
 - The current four-digit verification method is weak and is only suitable for synthetic demo data.
 - Session history stores user-entered text, including the verification text in the current implementation. This requires stronger data minimization, redaction and retention controls before any real-data use.
+- The lock against guessing can also be triggered on purpose by a stranger. A real system would then use a one-time password or a human agent.
+- Refusals and dates are found with rules, not with a second model. When a sentence is unclear, the agent asks again.
+- Calling hours, call recording and the related RBI rules are not implemented, because the app places no real calls.
+- After verification, the prompt forbids links, UPI ids and false claims such as "your promise is recorded", but no code removes them from a reply. The evals look for both.
 - CORS is not authentication. Administrative endpoints use a separate API key; do not expose that key in frontend code.
 - Render free-tier services may sleep when idle, causing a delay on the first request.
 - The current deployment is a portfolio demonstration, not a production-ready financial service.
@@ -505,7 +509,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 | Text conversation | Deployed and end-to-end verified | Broaden adversarial and boundary testing |
 | Frontend/backend integration | Deployed | Add stronger user/session access controls |
 | PostgreSQL persistence | Deployed on Neon | Introduce versioned migrations and backup/retention policy |
-| Audio backend | Routes and PCM transport present | Complete browser microphone/WebSocket integration |
+| Audio backend | Turn-based upload route and static page | Streaming audio, if real-time calls are ever needed |
 | Observability | Basic metrics and event records | Add structured logs, provider latency and readiness checks |
 | Security | Prototype controls | Strong authentication, authorization, privacy and abuse review |
 | Documentation | Live deployment documented | Keep demo behavior and limitations synchronized with code |

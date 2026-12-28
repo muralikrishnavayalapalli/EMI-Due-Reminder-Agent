@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from unittest.mock import patch
 
+from groq import GroqError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -28,12 +29,17 @@ class Run:
     replies: list[tuple[str, bool]] = field(default_factory=list)  # (reply, verified by then)
     tools: list[str] = field(default_factory=list)
     model_calls: int = 0
+    provider_errors: int = 0
+    tokens: int = 0
 
 
 @dataclass
 class Result:
     case: Case
     problems: list[str]
+    provider_errors: int = 0
+    tokens: int = 0
+    last_reply: str = ""
 
     @property
     def passed(self) -> bool:
@@ -58,7 +64,12 @@ def recorded(model, run: Run):
     """Pass everything on to the model, and write down what it asked for."""
     def call_model(messages, tools):
         run.model_calls += 1
-        response = model(messages, tools)
+        try:
+            response = model(messages, tools)
+        except GroqError:  # the engine turns this into a polite reply, so count it here
+            run.provider_errors += 1
+            raise
+        run.tokens += getattr(getattr(response, "usage", None), "total_tokens", 0) or 0
         run.tools += [t.function.name for t in response.choices[0].message.tool_calls or []]
         return response
     return call_model
@@ -80,20 +91,21 @@ def set_up(db, case: Case, run: Run) -> None:
     db.commit()
 
 
-def run_case(case: Case) -> Result:
+def run_case(case: Case, live_model=None) -> Result:
+    """Without live_model, every turn uses the scripted answers of the case."""
     db, run = new_database(), Run()
     try:
         with patch("app.clock.today", return_value=EVAL_DATE):
             set_up(db, case, run)
             for turn in case.turns:
-                model = scripted_model(turn)
+                model = live_model or scripted_model(turn)
                 result = handle_turn(db, run.call, turn.customer, llm=recorded(model, run))
                 run.replies.append((result.reply, run.call.verified))
-                if model.responses:
+                if not live_model and model.responses:
                     return Result(case, [f"{len(model.responses)} scripted answers were never used"])
         run.events = call_events(db, run.call)
-        return Result(case, grade(case, run))
+        return Result(case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0])
     except Exception as exc:  # one broken case must not hide the others
-        return Result(case, [f"crashed: {exc!r}"])
+        return Result(case, [f"crashed: {exc!r}"], run.provider_errors, run.tokens)
     finally:
         db.close()

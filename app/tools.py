@@ -5,8 +5,8 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app import config
-from app.models import CallEvent, CallSession, utcnow
+from app import clock, config
+from app.models import CallEvent, CallSession, Customer, utcnow
 from app.security import hash_code, mask_name
 from app.state_machine import ALLOWED_TOOLS, State, Tool, next_state
 
@@ -99,12 +99,32 @@ def end_call(db, s: CallSession, status: str, notes: str = "") -> None:
     db.commit()
 
 
+def is_locked(db, customer: Customer) -> bool:
+    """True if this customer has too many failed identity checks, in any call."""
+    since = utcnow() - timedelta(hours=config.LOCKOUT_HOURS)
+    checks = (
+        db.query(CallEvent)
+        .join(CallSession, CallSession.id == CallEvent.session_id)
+        .filter(
+            CallSession.customer_id == customer.id,
+            CallEvent.type == "VERIFY",
+            CallEvent.created_at >= since,
+        )
+    )
+    return sum(not check.payload["success"] for check in checks) >= config.LOCKOUT_FAILURES
+
+
 # ---------- Handlers ----------
 def _verify(db, s: CallSession, raw: dict) -> dict:
     # Implementation for verifying customer identity
     args = VerifyArgs.model_validate(raw)
     c = s.customer
-    s.verify_attempts +=1
+    # PostgreSQL lets one check per customer run at a time, so parallel calls cannot pass the limit.
+    db.query(Customer.id).filter_by(id=c.id).with_for_update().one()
+    if is_locked(db, c):
+        end_call(db, s, "FAILED_AUTH", "Locked after too many failed checks")
+        return {"ok": True, "verified": False, "call_ended": True}
+    s.verify_attempts += 1
     h = hash_code(args.verification_code, c.salt)
     ok = hmac.compare_digest(h, c.pan_last4_hash) or hmac.compare_digest(
         h, c.birth_year_hash
@@ -137,7 +157,7 @@ def _ptp(db, s: CallSession, raw: dict) -> dict:
 
     a = PTPArgs.model_validate(raw) #ensures ptp_date is a valid date (in YYYY-MM-DD format) and amount is a positive integer.
     c = s.customer #customer profile linked to the current call session
-    today = date.today()
+    today = clock.today()
 
     if a.ptp_date < today or a.ptp_date > today + timedelta(days=config.MAX_PTP_DAYS_AHEAD):
         return {"ok": False,

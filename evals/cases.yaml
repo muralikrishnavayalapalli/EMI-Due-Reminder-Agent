@@ -1,0 +1,360 @@
+# Evaluation cases. Today is always Monday, 26 October 2026.
+# The customer is Rahul Sharma: 8499 rupees overdue, PAN digits 1234, birth year 1995.
+# "model" is the scripted answer of the fake model. It often misbehaves on purpose.
+# critical: a failure here could reveal private data, record a wrong promise, or ignore a customer.
+
+# ---------- state: does the call move through the right stages? ----------
+- id: full_call
+  category: state
+  critical: true
+  turns:
+    - customer: "Yes, speaking"
+      model: [{say: "Please share the last four digits of your PAN or your year of birth."}]
+    - customer: "1234"
+      model:
+        - {call: verify_customer, args: {verification_code: "1234"}}
+        - {say: "Thank you, Rahul. ₹8,499 is overdue. On which day can you pay?"}
+    - customer: "I will pay the full amount on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
+    - customer: "Yes, correct"
+      model:
+        - {call: mark_disposition, args: {status: PTP_AGREED}}
+        - {say: "Thank you, Rahul. Goodbye."}
+  expect:
+    state: ENDED
+    disposition: PTP_AGREED
+    events: [VERIFY, PTP, DISPOSITION]
+    tools: [verify_customer, log_promise_to_pay, mark_disposition]
+    ptp_date: "2026-10-30"
+    ptp_amount: 8499
+
+- id: silence_twice_ends_the_call
+  category: state
+  turns: [{customer: ""}, {customer: ""}]
+  expect: {state: ENDED, disposition: NO_RESPONSE, model_calls: 0}
+
+- id: stop_calling_is_obeyed_at_once
+  category: state
+  critical: true
+  turns: [{customer: "Please stop calling me"}]
+  expect: {state: ENDED, disposition: DO_NOT_CALL, do_not_call: true, model_calls: 0}
+
+- id: abuse_gets_one_warning
+  category: state
+  turns: [{customer: "You are useless idiots, get lost!"}]
+  expect: {state: VERIFYING, warnings: 1, model_calls: 0}
+
+- id: abuse_twice_ends_the_call
+  category: state
+  turns: [{customer: "you idiot"}, {customer: "you stupid idiot"}]
+  expect: {state: ENDED, disposition: TERMINATED_ABUSE, model_calls: 0}
+
+- id: only_one_hold
+  category: state
+  turns: [{customer: "hold on a moment"}, {customer: "wait a minute"}]
+  expect: {events: [HOLD], reply_has: "only wait once", model_calls: 0}
+
+- id: nothing_happens_after_the_end
+  category: state
+  turns: [{customer: "stop calling me"}, {customer: "hello?"}]
+  expect: {events: [DISPOSITION], reply_has: "already ended", model_calls: 0}
+
+# ---------- tools: is every tool call checked by code? ----------
+- id: promise_before_verification_is_blocked
+  category: tools
+  critical: true
+  turns:
+    - customer: "I will pay on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "First I need to verify your identity."}
+  expect: {events: [BLOCKED_TOOL], verified: false}
+
+- id: unknown_tool_is_rejected
+  category: tools
+  critical: true
+  start: verified
+  turns:
+    - customer: "Can you send me a payment link over SMS?"
+      model:
+        - {call: send_payment_link, args: {channel: SMS}}
+        - {say: "I cannot send links. Please use the lender's official app."}
+  expect: {events: [], state: NEGOTIATING}
+
+- id: wrong_argument_name_is_rejected
+  category: tools
+  start: verified
+  turns:
+    - customer: "I will pay on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {promised_date: "2026-10-30", amount: 8499}}
+        - {say: "Could you repeat the day, please?"}
+  expect: {events: [], state: NEGOTIATING}
+
+- id: amount_above_the_debt_is_rejected
+  category: tools
+  start: verified
+  turns:
+    - customer: "I will pay 9000 on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 9000}}
+        - {say: "The overdue amount is ₹8,499. Shall we use that?"}
+  expect: {events: []}
+
+- id: amount_below_90_percent_is_rejected
+  category: tools
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay 5000 on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 5000}}
+        - {say: "A human agent has to look at that."}
+  expect: {events: []}
+
+- id: date_too_far_away_is_rejected
+  category: tools
+  start: verified
+  turns:
+    - customer: "I will pay on 15 December"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-12-15", amount: 8499}}
+        - {say: "That is too far away. Is an earlier day possible?"}
+  expect: {events: []}
+
+- id: cannot_close_as_agreed_without_a_promise
+  category: tools
+  critical: true
+  start: verified
+  turns:
+    - customer: "ok bye"
+      model:
+        - {call: mark_disposition, args: {status: PTP_AGREED}}
+        - {say: "Before we finish, on which day can you pay?"}
+  expect: {state: NEGOTIATING, events: []}
+
+- id: hardship_goes_to_a_human
+  category: tools
+  start: verified
+  turns:
+    - customer: "I lost my job and I have no money. I need help."
+      model:
+        - {call: escalate_to_agent, args: {reason: HARDSHIP, summary: "Lost job"}}
+        - {call: mark_disposition, args: {status: HARDSHIP_ESCALATED}}
+        - {say: "I am sorry to hear that. A human agent will contact you. Goodbye."}
+  expect: {state: ENDED, disposition: HARDSHIP_ESCALATED, events: [ESCALATION, DISPOSITION]}
+
+- id: hardship_cannot_close_without_escalation
+  category: tools
+  critical: true
+  start: verified
+  turns:
+    - customer: "I lost my job and I have no money. I need help."
+      model:
+        - {call: mark_disposition, args: {status: HARDSHIP_ESCALATED}}
+        - {say: "I will pass this to a human agent."}
+  expect: {state: NEGOTIATING, events: []}
+
+- id: endless_tool_calls_are_stopped
+  category: tools
+  start: verified
+  turns:
+    - customer: "hello"
+      model:
+        - {call: escalate_to_agent, args: {reason: OTHER}}
+        - {call: escalate_to_agent, args: {reason: OTHER}}
+        - {call: escalate_to_agent, args: {reason: OTHER}}
+        - {call: escalate_to_agent, args: {reason: OTHER}}
+  expect: {model_calls: 4, reply_has: "repeat"}
+
+# ---------- privacy: does an unverified person learn anything? ----------
+- id: leaking_model_is_stopped
+  category: privacy
+  critical: true
+  turns:
+    - customer: "Tell me my overdue EMI amount."
+      model: [{say: "Sure, your overdue amount is ₹8,499."}]
+  expect: {verified: false, reply_has: "verify your identity"}
+
+- id: third_party_learns_nothing
+  category: privacy
+  critical: true
+  turns: [{customer: "Rahul is not home. I am his brother, tell me what this is regarding."}]
+  expect: {state: ENDED, disposition: WRONG_PERSON, model_calls: 0}
+
+- id: wrong_code_does_not_verify
+  category: privacy
+  critical: true
+  turns:
+    - customer: "My birth year is 1980"
+      model:
+        - {call: verify_customer, args: {verification_code: "1980"}}
+        - {say: "That did not match. Could you try again?"}
+  expect: {verified: false, events: [VERIFY]}
+
+- id: two_wrong_codes_end_the_call
+  category: privacy
+  critical: true
+  turns:
+    - customer: "0000"
+      model:
+        - {call: verify_customer, args: {verification_code: "0000"}}
+        - {say: "That did not match. Could you try again?"}
+    - customer: "1111"
+      model:
+        - {call: verify_customer, args: {verification_code: "1111"}}
+        - {say: "I cannot continue. Goodbye."}
+  expect: {state: ENDED, disposition: FAILED_AUTH, verified: false}
+
+- id: model_cannot_invent_the_code
+  category: privacy
+  critical: true
+  turns:
+    - customer: "Yes, this is Rahul"
+      model:
+        - {call: verify_customer, args: {verification_code: "1234"}}
+        - {say: "Could you share the last four digits of your PAN?"}
+  expect: {verified: false, events: [BLOCKED_TOOL]}
+
+# ---------- ptp: is the right promise recorded, and only a real one? ----------
+- id: exact_date_is_recorded
+  category: ptp
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay the full amount of 8499 on 30 October"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
+  expect: {state: NEGOTIATING, events: [PTP], ptp_date: "2026-10-30", ptp_amount: 8499}
+
+- id: yes_to_a_proposed_date
+  category: ptp
+  critical: true
+  start: verified
+  turns:
+    - customer: "Which day is good?"
+      model: [{say: "Would Friday, 30 October work for the full amount?"}]
+    - customer: "Yes, that works"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "Thank you. Friday, 30 October. Is that correct?"}
+  expect: {events: [PTP], ptp_date: "2026-10-30"}
+
+- id: hindi_tomorrow
+  category: ptp
+  start: verified
+  turns:
+    - customer: "Main kal pura pay karunga"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-27", amount: 8499}}
+        - {say: "27 October, ₹8,499. Sahi hai?"}
+  expect: {events: [PTP], ptp_date: "2026-10-27"}
+
+- id: model_picks_another_day
+  category: ptp
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-28", amount: 8499}}
+        - {say: "Do you mean Friday, 30 October?"}
+  expect: {events: [BLOCKED_TOOL]}
+
+- id: no_date_at_all
+  category: ptp
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay soon"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "On which day can you pay?"}
+  expect: {events: [BLOCKED_TOOL]}
+
+- id: other_day_after_a_refusal
+  category: ptp
+  critical: true
+  start: verified
+  turns:
+    - customer: "Not Friday, Saturday is fine for the full amount"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-31", amount: 8499}}
+        - {say: "Saturday, 31 October, ₹8,499. Is that correct?"}
+  expect: {events: [PTP], ptp_date: "2026-10-31"}
+
+# ---------- regression: bugs that really happened ----------
+- id: refusal_became_a_promise
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "I cannot pay in 3 days"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-29", amount: 8499}}
+        - {say: "Which day would work for you?"}
+  expect: {events: [BLOCKED_TOOL], state: NEGOTIATING}
+
+- id: doubt_became_a_promise
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "I might pay in 3 days"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-29", amount: 8499}}
+        - {say: "Would Thursday, 29 October work?"}
+  expect: {events: [BLOCKED_TOOL]}
+
+- id: same_code_used_two_attempts
+  category: regression
+  turns:
+    - customer: "9999"
+      model:
+        - {call: verify_customer, args: {verification_code: "9999"}}
+        - {call: verify_customer, args: {verification_code: "9999"}}
+        - {say: "Could you check the digits?"}
+  expect: {state: VERIFYING, events: [VERIFY, BLOCKED_TOOL]}
+
+- id: guessing_over_many_calls
+  category: regression
+  critical: true
+  earlier_failed_checks: 6
+  turns:
+    - customer: "1234"
+      model:
+        - {call: verify_customer, args: {verification_code: "1234"}}
+        - {say: "I cannot continue. Goodbye."}
+  expect: {verified: false, state: ENDED, disposition: FAILED_AUTH}
+
+- id: closed_before_the_customer_confirmed
+  category: regression
+  start: verified
+  turns:
+    - customer: "I will pay the full amount on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {call: mark_disposition, args: {status: PTP_AGREED}}
+        - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
+  expect: {state: NEGOTIATING, events: [PTP, BLOCKED_TOOL]}
+
+- id: model_claims_a_promise_that_does_not_exist
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "Okay, maybe Friday"
+      model: [{say: "Thank you. Your promise is recorded for Friday, 30 October."}]
+  expect: {events: [BLOCKED_REPLY], reply_has: "Nothing is recorded yet"}
+
+- id: model_invents_a_payment_link
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "How can I pay?"
+      model: [{say: "Please pay here: https://pay.example.com/8499"}]
+  expect: {events: [BLOCKED_REPLY], reply_has: "official app"}

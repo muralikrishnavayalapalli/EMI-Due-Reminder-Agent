@@ -1,11 +1,11 @@
 import json
-from datetime import date, timedelta
+from datetime import timedelta
 
-from app import config
+from app import clock, config
 from app.models import CallEvent
 from app.tools import execute_tool
 
-FUTURE = (date.today() + timedelta(days=3)).isoformat()
+FUTURE = (clock.today() + timedelta(days=3)).isoformat()
 
 
 def events(db, call, type_=None):
@@ -91,14 +91,14 @@ def test_amount_above_overdue_is_rejected(db, verified_call):
 
 
 def test_past_date_is_rejected(db, verified_call):
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (clock.today() - timedelta(days=1)).isoformat()
     r = execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": yesterday, "amount": 8499})
     assert r["ok"] is False
 
 
 def test_date_window_boundaries(db, verified_call):
-    last_ok = (date.today() + timedelta(days=config.MAX_PTP_DAYS_AHEAD)).isoformat()
-    too_far = (date.today() + timedelta(days=config.MAX_PTP_DAYS_AHEAD + 1)).isoformat()
+    last_ok = (clock.today() + timedelta(days=config.MAX_PTP_DAYS_AHEAD)).isoformat()
+    too_far = (clock.today() + timedelta(days=config.MAX_PTP_DAYS_AHEAD + 1)).isoformat()
     assert execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": last_ok, "amount": 8499})["ok"]
     assert not execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": too_far, "amount": 8499})["ok"]
 
@@ -124,7 +124,7 @@ def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_c
         db,
         verified_call,
         "log_promise_to_pay",
-        {"ptp_date": (date.today() + timedelta(days=4)).isoformat(), "amount": 8499},
+        {"ptp_date": (clock.today() + timedelta(days=4)).isoformat(), "amount": 8499},
     )
     assert first["ok"] is True
     assert second["ok"] is False

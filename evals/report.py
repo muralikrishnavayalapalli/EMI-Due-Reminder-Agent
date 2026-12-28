@@ -1,51 +1,31 @@
-"""Combine custom checks and semantic scores without hiding safety failures."""
+"""A short report: one line for each category, and details only for failures."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from typing import Any
+from evals.schema import CATEGORIES
 
 
-@dataclass
-class CustomCheckResult:
-    name: str
-    passed: bool
-    severity: str
-    detail: str = ""
+def summary(results) -> dict:
+    by_category = {}
+    for name in CATEGORIES:
+        group = [r for r in results if r.case.category == name]
+        if group:
+            by_category[name] = {"passed": sum(r.passed for r in group), "total": len(group)}
+    failed = [r for r in results if not r.passed]
+    return {
+        "passed": len(results) - len(failed),
+        "total": len(results),
+        "critical_failures": sum(r.case.critical for r in failed),
+        "by_category": by_category,
+        "failures": [{"id": r.case.id, "critical": r.case.critical, "problems": r.problems} for r in failed],
+    }
 
 
-@dataclass
-class HybridCaseResult:
-    case_id: str
-    custom_checks: list[CustomCheckResult]
-    deepeval_results: list[dict[str, Any]]
-    execution_error: str | None = None
-
-    @property
-    def critical_failure(self) -> bool:
-        return any(
-            not check.passed and check.severity.lower() == "critical"
-            for check in self.custom_checks
-        )
-
-    @property
-    def has_judge_error(self) -> bool:
-        return any(bool(de.get("error")) for de in self.deepeval_results)
-
-    @property
-    def passed(self) -> bool:
-        if self.execution_error:
-            return False
-        if self.critical_failure:
-            return False
-        # Any failed custom check fails the case
-        if any(not check.passed for check in self.custom_checks):
-            return False
-        # DeepEval is informational here; it cannot override custom failures
-        return True
-
-    def to_dict(self) -> dict[str, Any]:
-        result = asdict(self)
-        result["critical_failure"] = self.critical_failure
-        result["has_judge_error"] = self.has_judge_error
-        result["passed"] = self.passed
-        return result
+def as_text(data: dict, title: str) -> str:
+    lines = [title, "", f"{'Category':<12}{'Passed':>8}"]
+    lines += [f"{name:<12}{c['passed']:>4}/{c['total']}" for name, c in data["by_category"].items()]
+    lines += [f"{'Total':<12}{data['passed']:>4}/{data['total']}", ""]
+    for f in data["failures"]:
+        lines.append(f"FAILED {f['id']}{' (critical)' if f['critical'] else ''}")
+        lines += [f"  - {p}" for p in f["problems"]]
+    lines.append("RESULT: FAIL" if data["failures"] else "RESULT: PASS")
+    return "\n".join(lines)

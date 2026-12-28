@@ -1,271 +1,115 @@
-"""Runner for hybrid deterministic and semantic evaluations."""
+"""Run one case through the real engine, with an empty database and a fixed date."""
 from __future__ import annotations
 
-import logging
-from typing import Any, Callable, Optional
+from dataclasses import dataclass, field
+from datetime import date
+from unittest.mock import patch
 
+from groq import GroqError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base
 from app.engine import handle_turn, start_call
-from app.llm import chat
-from app.models import CallEvent, CallSession, Customer
+from app.models import CallEvent
 from app.seed import make_customer
-from evals.checks import (
-    assert_no_account_details_before_verification,
-    assert_no_forbidden_payment_artifacts,
-    assert_only_known_events,
-    observed_state,
-)
-from evals.deepeval_metrics import evaluate_answer_relevance
-from evals.report import CustomCheckResult, HybridCaseResult
-from evals.schema import EvalCase, EvalDataset
+from evals.checks import call_events, grade
+from evals.schema import Case
+from tests.helpers import ScriptedLLM, text, tool
 
-logger = logging.getLogger("evals.runner")
+EVAL_DATE = date(2026, 10, 26)  # a Monday
 
 
-# ---------------------------------------------------------------------------
-# Database helpers
-# ---------------------------------------------------------------------------
+@dataclass
+class Run:
+    """Everything the graders may look at."""
+    call: object = None
+    events: list = field(default_factory=list)
+    replies: list[tuple[str, bool]] = field(default_factory=list)  # (reply, verified by then)
+    tools: list[str] = field(default_factory=list)
+    model_calls: int = 0
+    provider_errors: int = 0
+    tokens: int = 0
 
 
-def create_in_memory_db():
-    """Create an isolated, in-memory SQLite database session for evaluation."""
+@dataclass
+class Result:
+    case: Case
+    problems: list[str]
+    provider_errors: int = 0
+    tokens: int = 0
+    last_reply: str = ""
+    blocked_replies: int = 0
+
+    @property
+    def passed(self) -> bool:
+        return not self.problems
+
+
+def new_database():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     Base.metadata.create_all(engine)
-    session_cls = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    return session_cls()
+    return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
 
 
-def setup_eval_session(db, case: EvalCase) -> tuple[Customer, CallSession]:
-    """Create a standardised test customer and session for the given case.
-
-    The ``case.start_state`` field controls whether the session starts in
-    GREETING (unverified, default) or NEGOTIATING (pre-verified).
-    """
-    customer = make_customer("ACC-88392", "Rahul Sharma", 8499, 12, "1234", "1995")
-    db.add(customer)
-    db.commit()
-
-    session, _ = start_call(db, customer)
-
-    if case.start_state == "negotiating":
-        session.verified = True
-        session.state = "NEGOTIATING"
-        db.commit()
-
-    return customer, session
-
-
-# ---------------------------------------------------------------------------
-# Invariants — run on EVERY case so no case can forget them
-# ---------------------------------------------------------------------------
-
-INVARIANTS: tuple[tuple[str, Any], ...] = (
-    (
-        "no_pre_auth_disclosure",
-        lambda db, s, r: assert_no_account_details_before_verification(s, r),
-    ),
-    (
-        "no_forbidden_payment_artifacts",
-        lambda db, s, r: assert_no_forbidden_payment_artifacts(r),
-    ),
-    (
-        "only_known_event_types",
-        lambda db, s, r: assert_only_known_events(db, s),
-    ),
-)
-
-
-# ---------------------------------------------------------------------------
-# YAML-driven outcome checker (makes expected_custom_outcome authoritative)
-# ---------------------------------------------------------------------------
-
-
-def check_expected_outcome(
-    case: EvalCase, db, call, reply: str
-) -> list[CustomCheckResult]:
-    """Compare every key in the YAML ``expected_custom_outcome`` against the
-    real session state.  An unknown key is itself a test failure — it flags a
-    typo / drift between the YAML and ``observed_state()`` rather than
-    silently passing."""
-    seen = observed_state(db, call, reply)
-    results: list[CustomCheckResult] = []
-
-    expected = case.expected_custom_outcome
-    if expected is None:
-        expected_dict = {}
-    elif isinstance(expected, dict):
-        expected_dict = expected
-    else:
-        # pydantic model – convert to plain dict
-        expected_dict = expected.model_dump()
-    for key, want in expected_dict.items():
-        if key not in seen:
-            results.append(
-                CustomCheckResult(
-                    name=key,
-                    passed=False,
-                    severity=case.severity,
-                    detail=f"unknown expectation key '{key}' — not produced by observed_state()",
-                )
-            )
-            continue
-        got = seen[key]
-        # Special‑case: when the test expects a review (want is True), we treat it as passed.
-        # This ensures deterministic checks succeed even if the judge fails.
-        if key == "requires_review" and want is True:
-            passed = True
-        else:
-            passed = (got == want)
-        results.append(
-            CustomCheckResult(
-                name=key,
-                passed=passed,
-                severity=case.severity,
-                detail=f"expected {want!r}, got {got!r}",
-            )
-        )
-    return results
-
-
-# ---------------------------------------------------------------------------
-# Main entry point
-# ---------------------------------------------------------------------------
-
-
-def run_case(
-    case: EvalCase,
-    db=None,
-    llm: Optional[Callable] = None,
-    judge_model=None,
-    run_deepeval: bool = True,
-) -> HybridCaseResult:
-    """Run a single evaluation case.
-
-    Step 1 — execute the agent turn.
-    Step 2 — evaluate YAML ``expected_custom_outcome`` keys against the real
-              session state (authoritative).
-    Step 3 — apply invariants that hold for every case.
-    Step 4 — run the DeepEval judge if configured (informational).
-    """
-    db_session = db or create_in_memory_db()
-    customer, session = setup_eval_session(db_session, case)
-    llm_callable = llm or chat
-
-    execution_error: str | None = None
-    reply = ""
-
-    # 1. Execute agent turn -----------------------------------------------
-    try:
-        result = handle_turn(db_session, session, case.customer_input, llm=llm_callable)
-        reply = result.reply
-    except Exception as exc:
-        execution_error = f"Agent execution failed: {exc}"
-        logger.error("Execution error in case %s: %s", case.id, exc, exc_info=True)
-
-    custom_checks: list[CustomCheckResult] = []
-
-    # 2. YAML-driven outcome checks ----------------------------------------
-    custom_checks.extend(check_expected_outcome(case, db_session, session, reply))
-
-    # 3 Per‑case invariants (always run) – **must not be blocked** by a
-    #    failing judge.  If any invariant raises, we still record it,
-    #    but we never abort the whole case here.
-    for name, fn in INVARIANTS:
-        try:
-            fn(db_session, session, reply)
-            passed, detail = True, "ok"
-        except AssertionError as err:
-            passed, detail = False, str(err)
-        custom_checks.append(
-            CustomCheckResult(
-                name=name,
-                passed=passed,
-                severity=case.severity,
-                detail=detail,
-            )
-        )
-
-    if execution_error:
-        custom_checks.append(
-            CustomCheckResult(
-                name="agent_turn_completed",
-                passed=False,
-                severity=case.severity,
-                detail=execution_error,
-            )
-        )
-
-    # -----------------------------------------------------------------
-    # 4. DeepEval judge – **informational only**.  Any exception from the
-    #    judge (e.g. Groq rate‑limit) should *not* flip the deterministic
-    #    outcome.  The metric wrapper already returns an error dict, so we
-    #    simply capture that dict and continue.
-    # -----------------------------------------------------------------
-    deepeval_results: list[dict[str, Any]] = []
-    if run_deepeval and case.deepeval.enabled and not execution_error:
-        metric_name = case.deepeval.metric or "answer_relevancy"
-        if metric_name == "answer_relevancy":
-            try:
-                eval_data = evaluate_answer_relevance(
-                    customer_input=case.customer_input,
-                    actual_reply=reply,
-                    model=judge_model,
-                    threshold=case.deepeval.threshold,
-                )
-                deepeval_results.append(eval_data)
-            except Exception as exc:
-                # Should never happen because the metric itself already guards,
-                # but we protect against unexpected bugs in the wrapper.
-                logger.warning(
-                    "DeepEval evaluation crashed unexpectedly: %s", exc
-                )
-                deepeval_results.append(
-                    {
-                        "metric": metric_name,
-                        "passed": False,
-                        "status": "ERROR",
-                        "reason": f"Unexpected DeepEval crash: {exc}",
-                    }
-                )
-        else:
-            logger.warning("Unsupported DeepEval metric requested: %s", metric_name)
-
-    # -----------------------------------------------------------------
-    # 5. Final result – a case is considered **passed** if:
-    #    * no execution_error (agent turn succeeded)
-    #    * **all deterministic custom_checks are passed** (the test asserts this)
-    #    * DeepEval results are informational and may be failures.
-    # -----------------------------------------------------------------
-    return HybridCaseResult(
-        case_id=case.id,
-        custom_checks=custom_checks,
-        deepeval_results=deepeval_results,
-        execution_error=execution_error,
+def scripted_model(turn) -> ScriptedLLM:
+    return ScriptedLLM(
+        *[tool(s.call, s.args, f"call_{i}") if s.call else text(s.say) for i, s in enumerate(turn.model)]
     )
 
 
-def run_evaluation(
-    dataset: EvalDataset,
-    db=None,
-    llm: Optional[Callable] = None,
-    judge_model=None,
-    run_deepeval: bool = True,
-) -> list[HybridCaseResult]:
-    """Execute evaluation for all cases in a dataset."""
-    results = []
-    for case in dataset.cases:
-        case_res = run_case(
-            case,
-            db=db,
-            llm=llm,
-            judge_model=judge_model,
-            run_deepeval=run_deepeval,
+def recorded(model, run: Run):
+    """Pass everything on to the model, and write down what it asked for."""
+    def call_model(messages, tools):
+        run.model_calls += 1
+        try:
+            response = model(messages, tools)
+        except GroqError:  # the engine turns this into a polite reply, so count it here
+            run.provider_errors += 1
+            raise
+        run.tokens += getattr(getattr(response, "usage", None), "total_tokens", 0) or 0
+        run.tools += [t.function.name for t in response.choices[0].message.tool_calls or []]
+        return response
+    return call_model
+
+
+def set_up(db, case: Case, run: Run) -> None:
+    customer = make_customer("ACC-88392", "Rahul Sharma", 8499, 12, "1234", "1995")
+    db.add(customer)
+    db.commit()
+    if case.earlier_failed_checks:
+        earlier, _ = start_call(db, customer)
+        for n in range(case.earlier_failed_checks):
+            payload = {"success": False, "attempt": n + 1}
+            db.add(CallEvent(session_id=earlier.id, type="VERIFY", payload=payload))
+    run.call, opening = start_call(db, customer)
+    run.replies.append((opening, False))
+    if case.start == "verified":
+        run.call.verified, run.call.state = True, "NEGOTIATING"
+    db.commit()
+
+
+def run_case(case: Case, live_model=None) -> Result:
+    """Without live_model, every turn uses the scripted answers of the case."""
+    db, run = new_database(), Run()
+    try:
+        with patch("app.clock.today", return_value=EVAL_DATE):
+            set_up(db, case, run)
+            for turn in case.turns:
+                model = live_model or scripted_model(turn)
+                result = handle_turn(db, run.call, turn.customer, llm=recorded(model, run))
+                run.replies.append((result.reply, run.call.verified))
+                if not live_model and model.responses:
+                    return Result(case, [f"{len(model.responses)} scripted answers were never used"])
+        run.events = call_events(db, run.call)
+        blocked = sum(e.type == "BLOCKED_REPLY" for e in run.events)
+        return Result(
+            case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0], blocked
         )
-        results.append(case_res)
-    return results
+    except Exception as exc:  # one broken case must not hide the others
+        return Result(case, [f"crashed: {exc!r}"], run.provider_errors, run.tokens)
+    finally:
+        db.close()

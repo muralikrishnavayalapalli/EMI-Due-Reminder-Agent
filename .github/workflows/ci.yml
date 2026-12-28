@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. TEST: unit/API tests + the deterministic safety evals.
+  # 1. TEST: unit/API tests + the mocked agent evals.
   #    No API keys needed: tests use in-memory SQLite and a scripted fake LLM.
   # ---------------------------------------------------------------------------
   test:
@@ -34,16 +34,17 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt -r requirements-eval.txt
+          pip install -r requirements-dev.txt
+
+      - name: Find unused code and undefined names
+        run: ruff check --select F .
 
       - name: Run unit and API tests
         run: python -m pytest -q
 
-      # Safety rules checked in plain code (privacy, PTP, tool allow-list...).
-      # --mock-agent-llm uses scripted replies, so no Groq key is required.
-      # --deterministic-only skips the LLM judge. Exit code is 1 if any case fails.
-      - name: Run deterministic safety evals
-        run: python -m evals.run_eval --deterministic-only --mock-agent-llm
+      # Scripted model, so no API key and no cost. Exit code 1 if any case fails.
+      - name: Run the mocked agent evals
+        run: python -m evals.run_eval
 
   # ---------------------------------------------------------------------------
   # 2. DOCKER: build the image and prove the container actually starts.

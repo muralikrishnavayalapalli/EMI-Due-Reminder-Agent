@@ -112,3 +112,7 @@ def test_tidy_leaves_short_replies_alone():
 def test_tidy_caps_a_very_long_sentence():
     assert len(tidy_reply("word " * 200)) <= 350
 
+
+def test_other_words_for_debt_are_also_blocked_before_verification():
+    for reply in ("Your instalment is late.", "Your balance is high.", "You are past due."):
+        assert leaks_debt_info(reply)

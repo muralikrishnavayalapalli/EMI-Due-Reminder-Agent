@@ -4,8 +4,10 @@ import re
 from app.tool_checks import MONTHS, WEEKDAYS
 
 # Words that must never appear in a reply before the customer is verified.
+# The evals use this list too.
 FORBIDDEN_PRE_AUTH = re.compile(
-    r"\b(overdue|loans?|emis?|outstanding|dues?|owes?|owed|dpd|payments?|amount|rupees?)\b"
+    r"\b(overdue|past due|loans?|emis?|instal?lments?|outstanding|balance|dues?|owes?|owed|dpd|"
+    r"payments?|amount|rupees?)\b"
     r"|₹|\brs\.?\s*\d|\d{4,}",
     re.IGNORECASE,
 )
@@ -87,6 +89,36 @@ SAFE_VERIFY_PROMPT = (
 SAFE_GOODBYE = "Sorry for the interruption. Have a good day. Goodbye."
 
 
+NO_LINKS_REPLY = (
+    "I can't share links or payment IDs. "
+    "Please pay only through your lender's official app or website."
+)
+NOTHING_RECORDED_REPLY = (
+    "Nothing is recorded yet. On which day will you pay, and will it be the full amount?"
+)
+
+LINK_OR_PAYMENT_ID_RE = re.compile(
+    r"https?://|www\.|\bbit\.ly\b|\b[\w.-]+@[a-z]{2,}", re.IGNORECASE
+)
+_SAVED = r"\b(?:recorded|noted|logged|registered|scheduled)\b"
+_PROMISE = rf"(?:\bpromise\b|\bpayment\b|₹|\b(?:{'|'.join(WEEKDAYS)})\b|\b\d{{1,2}} (?:{_MON})\b)"
+PROMISE_CLAIM_RE = re.compile(
+    rf"{_SAVED}[^.?!]{{0,40}}{_PROMISE}|{_PROMISE}[^.?!]{{0,40}}{_SAVED}", re.IGNORECASE
+)
+NOT_SAVED_RE = re.compile(r"\b(?:no|not|nothing|\w+n['’]t)\b", re.IGNORECASE)
+
+
+def unsafe_claim(text: str, promise_recorded: bool) -> str | None:
+    """Why this reply must not be spoken, or None. The prompt forbids both, but a model can slip."""
+    if LINK_OR_PAYMENT_ID_RE.search(text):
+        return "link or payment id"
+    if not promise_recorded:
+        for sentence in SENTENCE_SPLIT_RE.split(text):
+            if PROMISE_CLAIM_RE.search(sentence) and not NOT_SAVED_RE.search(sentence):
+                return "false promise claim"
+    return None
+
+
 def is_abusive(text: str) -> bool:
     return bool(ABUSE_RE.search(text))
 
@@ -95,13 +127,9 @@ def leaks_debt_info(text: str) -> bool:
     return bool(FORBIDDEN_PRE_AUTH.search(text))
 
 
-# Backwards-compatible alias (older code used the singular form).
-leak_debt_info = leaks_debt_info
-
-
 def sanitize_pre_auth_reply(text: str, call_ended: bool) -> str:
     """Replace replies containing forbidden pre-authentication debt information."""
-    if not leak_debt_info(text):
+    if not leaks_debt_info(text):
         return text
     return SAFE_GOODBYE if call_ended else SAFE_VERIFY_PROMPT
 

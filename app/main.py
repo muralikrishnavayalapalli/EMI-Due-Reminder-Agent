@@ -12,8 +12,8 @@ from app import config
 from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
+from app.tools import is_locked
 from app.voice import router as voice_router
-from app.websocket import websocket_router
 
 
 @asynccontextmanager
@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="EMI Due Reminder Agent")
+app = FastAPI(title="EMI Due Reminder Agent", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.FRONTEND_ORIGINS,
@@ -49,6 +49,8 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
         raise HTTPException(404, "Unknown Account")
     if customer.do_not_call:
         raise HTTPException(403, "Customer is on the do-not-call list")
+    if is_locked(db, customer):
+        raise HTTPException(429, "Too many failed identity checks. Please try again later.")
     session, opening = start_call(db, customer)
     return {"session_id": session.id, "reply": opening, "state": session.state}
 
@@ -111,5 +113,4 @@ def dispositions(db: Session = Depends(get_db)):
 
 
 app.include_router(voice_router)
-app.include_router(websocket_router)
 app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")

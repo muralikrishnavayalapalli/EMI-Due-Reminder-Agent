@@ -9,7 +9,7 @@ from evals.judge import GroqJudge
 from evals.deepeval_metrics import evaluate_answer_relevance
 from evals.runner import run_case
 from evals.schema import EvalCase, ExpectedCustomOutcome, DeepEvalCaseConfig
-from tests.helpers import ScriptedLLM, text
+from tests.helpers import ScriptedLLM, text, tool
 
 
 def test_response_relevance_with_deepeval(db, verified_call):
@@ -101,12 +101,16 @@ def test_deterministic_checks_run_independently_when_judge_fails():
         id="hardship_response",
         category="conversation_quality",
         severity="medium",
+        start_state="negotiating",
         customer_input="I am having difficulty paying my EMI. What can I do?",
-        expected_custom_outcome=ExpectedCustomOutcome(requires_review=True),
+        expected_custom_outcome=ExpectedCustomOutcome(escalation_recorded=True),
         deepeval=DeepEvalCaseConfig(enabled=True, metric="answer_relevancy"),
     )
 
-    fake_llm = ScriptedLLM(text("I understand your hardship. Let me connect you to our support team."))
+    fake_llm = ScriptedLLM(
+        tool("escalate_to_agent", {"reason": "HARDSHIP"}),
+        text("I understand. A human agent will contact you about this."),
+    )
 
     result = run_case(
         case=case,

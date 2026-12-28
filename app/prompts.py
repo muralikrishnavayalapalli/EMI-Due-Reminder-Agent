@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
 from sqlalchemy.orm import object_session
-from app import config
+from app import clock, config
 from app.models import CallEvent, CallSession
 from app.state_machine import State
 
@@ -175,7 +175,7 @@ def build_system_prompt(s: CallSession) -> str:
         )
 
     if state == State.NEGOTIATING:
-        today = date.today()
+        today = clock.today()
         return PERSONA + NEGOTIATING.format(
             loan_type=c.loan_type,
             amount=c.overdue_amount,

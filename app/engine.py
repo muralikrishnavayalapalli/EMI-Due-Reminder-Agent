@@ -1,10 +1,9 @@
 import logging
 import json
 from dataclasses import dataclass
-from datetime import date
 from groq import GroqError
 from sqlalchemy.orm import Session
-from app import config
+from app import clock, config
 from app.guardrails import (
     DNC_RE, HOLD_RE, SAFE_GOODBYE, THIRD_PARTY_RE, clean_reply, fix_weekdays,
     is_abusive, sanitize_pre_auth_reply, tidy_reply,
@@ -122,7 +121,7 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
             args = {}
-        problem = check_tool_request(tc.function.name, args, messages, date.today())
+        problem = check_tool_request(tc.function.name, args, messages, clock.today())
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,
@@ -148,7 +147,7 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
     reply = (reply or "").strip() or FALLBACK_REPLY
     reply = clean_reply(reply)
     reply = tidy_reply(reply)
-    reply = fix_weekdays(reply, date.today())
+    reply = fix_weekdays(reply, clock.today())
     if not s.verified:
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:

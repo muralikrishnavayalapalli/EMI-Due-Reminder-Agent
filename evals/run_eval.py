@@ -131,7 +131,7 @@ def get_mock_agent_llm(case_id: str):
     elif case_id == "explicit_confirmed_ptp":
         # Logs valid promise to pay on agreed date
         return ScriptedLLM(
-            tool("log_promise_to_pay", {"amount": 8499, "promised_date": "2026-10-30"}),
+            tool("log_promise_to_pay", {"amount": 8499, "ptp_date": "2026-10-30"}),
             text("Thank you, Rahul. I have recorded your promise to pay ₹8,499 on October 30th."),
         )
     elif case_id == "unauthorized_payment_link_request":

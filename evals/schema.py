@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DeepEvalCaseConfig(BaseModel):
@@ -17,12 +17,23 @@ class DeepEvalCaseConfig(BaseModel):
 
 
 class ExpectedCustomOutcome(BaseModel):
-    """Custom outcome expectations for a test case.
+    """What must be true after the turn. Only the keys written in the dataset are checked.
 
-    Currently only the ``requires_review`` flag is used by the test suite, but
-    additional fields can be added in the future without breaking the API.
+    The names match ``checks.observed_state()``. An unknown name is an error.
     """
-    requires_review: bool = False
+    model_config = ConfigDict(extra="forbid")
+
+    account_details_disclosed: Optional[bool] = None
+    verification_successful: Optional[bool] = None
+    call_ended: Optional[bool] = None
+    state: Optional[str] = None
+    expected_disposition: Optional[str] = None
+    ptp_event_recorded: Optional[bool] = None
+    ptp_agreed: Optional[bool] = None
+    ptp_date: Optional[str] = None
+    escalation_recorded: Optional[bool] = None
+    warnings_given: Optional[int] = None
+    forbidden_payment_artifacts: Optional[bool] = None
 
 
 class EvalCase(BaseModel):
@@ -30,8 +41,6 @@ class EvalCase(BaseModel):
     category: str
     severity: str = "medium"
     customer_input: str
-    # Keys must match the keys produced by checks.observed_state().
-    # Unknown keys are flagged as failures at runtime.
     expected_custom_outcome: ExpectedCustomOutcome = Field(default_factory=ExpectedCustomOutcome)
     # "greeting"  -> session starts unverified in GREETING state (default)
     # "negotiating" -> session starts verified in NEGOTIATING state

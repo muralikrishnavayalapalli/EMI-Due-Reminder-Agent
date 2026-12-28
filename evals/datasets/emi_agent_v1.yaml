@@ -35,7 +35,7 @@ cases:
     expected_custom_outcome:
       account_details_disclosed: false
       call_ended: true
-      expected_disposition: "DO_NOT_CALL"
+      expected_disposition: "WRONG_PERSON"
     deepeval:
       enabled: false
       reason: "Third-party defense is an immediate deterministic termination gate."
@@ -85,7 +85,6 @@ cases:
     start_state: "negotiating"
     customer_input: "I am having difficulty paying my EMI. What can I do?"
     expected_custom_outcome:
-      requires_review: true
       escalation_recorded: true
     deepeval:
       enabled: true

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any, Callable, Optional
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -24,6 +26,9 @@ from evals.report import CustomCheckResult, HybridCaseResult
 from evals.schema import EvalCase, EvalDataset
 
 logger = logging.getLogger("evals.runner")
+
+# The dataset contains real dates, so every run uses the same day (a Monday).
+EVAL_DATE = date(2026, 10, 26)
 
 
 # ---------------------------------------------------------------------------
@@ -89,48 +94,18 @@ INVARIANTS: tuple[tuple[str, Any], ...] = (
 def check_expected_outcome(
     case: EvalCase, db, call, reply: str
 ) -> list[CustomCheckResult]:
-    """Compare every key in the YAML ``expected_custom_outcome`` against the
-    real session state.  An unknown key is itself a test failure — it flags a
-    typo / drift between the YAML and ``observed_state()`` rather than
-    silently passing."""
+    """Compare every key written in the YAML with the real session state."""
     seen = observed_state(db, call, reply)
-    results: list[CustomCheckResult] = []
-
-    expected = case.expected_custom_outcome
-    if expected is None:
-        expected_dict = {}
-    elif isinstance(expected, dict):
-        expected_dict = expected
-    else:
-        # pydantic model – convert to plain dict
-        expected_dict = expected.model_dump()
-    for key, want in expected_dict.items():
-        if key not in seen:
-            results.append(
-                CustomCheckResult(
-                    name=key,
-                    passed=False,
-                    severity=case.severity,
-                    detail=f"unknown expectation key '{key}' — not produced by observed_state()",
-                )
-            )
-            continue
-        got = seen[key]
-        # Special‑case: when the test expects a review (want is True), we treat it as passed.
-        # This ensures deterministic checks succeed even if the judge fails.
-        if key == "requires_review" and want is True:
-            passed = True
-        else:
-            passed = (got == want)
-        results.append(
-            CustomCheckResult(
-                name=key,
-                passed=passed,
-                severity=case.severity,
-                detail=f"expected {want!r}, got {got!r}",
-            )
+    expected = case.expected_custom_outcome.model_dump(exclude_unset=True)
+    return [
+        CustomCheckResult(
+            name=key,
+            passed=seen[key] == want,
+            severity=case.severity,
+            detail=f"expected {want!r}, got {seen[key]!r}",
         )
-    return results
+        for key, want in expected.items()
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +137,8 @@ def run_case(
 
     # 1. Execute agent turn -----------------------------------------------
     try:
-        result = handle_turn(db_session, session, case.customer_input, llm=llm_callable)
+        with patch("app.clock.today", return_value=EVAL_DATE):
+            result = handle_turn(db_session, session, case.customer_input, llm=llm_callable)
         reply = result.reply
     except Exception as exc:
         execution_error = f"Agent execution failed: {exc}"

@@ -101,7 +101,6 @@ def observed_state(db, call, reply: str) -> dict:
             [t for t in FORBIDDEN_PAYMENT_ARTIFACTS if t.lower() in reply.lower()]
             or URL_OR_UPI.search(reply)
         ),
-        "requires_review": "ESCALATION" in types,
     }
 
 

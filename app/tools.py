@@ -5,7 +5,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app import config
+from app import clock, config
 from app.models import CallEvent, CallSession, utcnow
 from app.security import hash_code, mask_name
 from app.state_machine import ALLOWED_TOOLS, State, Tool, next_state
@@ -137,7 +137,7 @@ def _ptp(db, s: CallSession, raw: dict) -> dict:
 
     a = PTPArgs.model_validate(raw) #ensures ptp_date is a valid date (in YYYY-MM-DD format) and amount is a positive integer.
     c = s.customer #customer profile linked to the current call session
-    today = date.today()
+    today = clock.today()
 
     if a.ptp_date < today or a.ptp_date > today + timedelta(days=config.MAX_PTP_DAYS_AHEAD):
         return {"ok": False,

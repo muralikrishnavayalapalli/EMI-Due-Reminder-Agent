@@ -1,12 +1,13 @@
 from datetime import date, timedelta
 
+from app import clock
 from app.engine import handle_turn
 from app.guardrails import SAFE_GOODBYE
 from tests.helpers import ScriptedLLM, text, tool
 
 
 def tomorrow_iso():
-    return (date.today() + timedelta(days=1)).isoformat()
+    return (clock.today() + timedelta(days=1)).isoformat()
 
 
 def test_engine_promise_to_pay_and_confirm(db, verified_call):

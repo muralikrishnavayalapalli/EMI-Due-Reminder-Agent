@@ -38,6 +38,26 @@ UNSURE_RE = re.compile(
     r"don'?t know|but|however|if|can i|could i|is it possible)\b|\?"
 )
 
+# Phrases that contain a "no" but do not refuse anything.
+HARMLESS_NO_RE = re.compile(
+    r"\bno (problem|issues?|worries)\b|\bnot a problem\b|\b(no|not) later than\b"
+)
+REFUSE_RE = re.compile(r"\b(not|never|cannot|unable|nahi|nahin|\w+n't|cant|wont|dont)\b")
+CLAUSE_RE = re.compile(r"[,.;!?\n]+|\b(?:but|however|instead|lekin|magar)\b")
+# After a refusal, a new date counts only next to one of these words.
+WILLING_RE = re.compile(r"\b(will|can|could|pay|ok|okay|fine|good|works|yes|sure|possible|do)\b")
+DOUBT_RE = re.compile(
+    r"\b(might|maybe|may be|perhaps|probably|possibly|hopefully|shayad|i think|i guess|"
+    r"i'll try|not sure|don't know|if|can i|could i|should i)\b|\?"
+)
+# "I can't pay" takes back an earlier date. "I can't pay the full amount" does not.
+TAKES_BACK_RE = re.compile(
+    r"\b(?:not|never|cannot|unable|\w+n't|cant|wont|dont)\b.{0,20}\b(?:pay|do it|make it|manage)\b"
+    r"(?!\s+(?:the\s+)?(?:full|whole|entire|all)\b)"
+    r"|^\W*(?:no|nope|nahi|nahin)\W*$"
+)
+
+
 def customer_texts(messages: list[dict]) -> list[str]:
     """Only what the CUSTOMER said (role 'user'), never the assistant's words."""
     return [m.get("content") or "" for m in messages if m.get("role") == "user"]
@@ -115,6 +135,37 @@ def dates_in_text(texts: list[str], today: date) -> set[date]:
                 found.add(today + timedelta(days=ahead))
     return found
 
+def _plain(text: str) -> str:
+    text = text.lower().replace("\u2019", "'")
+    text = HARMLESS_NO_RE.sub(" ", text)
+    # Keep "friday, 30 october" together as one date.
+    return re.sub(rf"\b({_WEEKDAYS}),\s+(?=\d)", r"\1 ", text)
+
+
+def dates_promised(text: str, today: date) -> set[date]:
+    """Dates the customer really offers. Refused or doubtful dates are left out.
+
+    Simple rules cannot understand every sentence. When they are unsure they
+    return nothing, and the agent asks again.
+    """
+    text = _plain(text)
+    if DOUBT_RE.search(text):
+        return set()
+    found: set[date] = set()
+    refused = False
+    for clause in CLAUSE_RE.split(text):
+        if REFUSE_RE.search(clause):
+            refused = True
+        elif not refused or WILLING_RE.search(clause):
+            found |= dates_in_text([clause], today)
+    return found
+
+
+def takes_back(text: str) -> bool:
+    text = _plain(text)
+    return bool(TAKES_BACK_RE.search(text) or re.search(r"\b(not sure|don't know|might|maybe)\b", text))
+
+
 def _last_user_index(messages: list[dict]) -> int:
     return max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
 
@@ -124,7 +175,7 @@ def dates_customer_accepted(messages: list[dict], today: date) -> set[date]:
     if last_user <= 0:
         return set()
     reply = (messages[last_user].get("content") or "").strip().lower()
-    if not AFFIRM_RE.match(reply) or UNSURE_RE.search(reply):
+    if not AFFIRM_RE.match(reply) or UNSURE_RE.search(reply) or REFUSE_RE.search(_plain(reply)):
         return set()
     for m in reversed(messages[:last_user]):
         if m.get("role") == "assistant":
@@ -132,14 +183,20 @@ def dates_customer_accepted(messages: list[dict], today: date) -> set[date]:
     return set()
 
 def dates_customer_agreed_to(messages: list[dict], today: date) -> set[date]:
-    """A clear yes to a proposed date wins; otherwise the latest date the customer stated."""
-    accepted = dates_customer_accepted(messages, today)
-    if accepted:
+    """The newest message decides: its own date, then a clear yes to a proposed date.
+
+    Older messages count only while nothing newer takes them back.
+    """
+    texts = customer_texts(messages)
+    if texts and (own := dates_promised(texts[-1], today)):
+        return own
+    if accepted := dates_customer_accepted(messages, today):
         return accepted
-    for text in reversed(customer_texts(messages)):
-        found = dates_in_text([text], today)
-        if found:
+    for text in reversed(texts):
+        if found := dates_promised(text, today):
             return found
+        if takes_back(text):
+            return set()
     return set()
 
 def check_ptp_date(args: dict, messages: list[dict], today: date) -> str | None:

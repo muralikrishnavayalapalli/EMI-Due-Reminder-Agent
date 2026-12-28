@@ -1,14 +1,14 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
 from groq import GroqError
 
-from app import config
+from app import clock, config
 from app.engine import FALLBACK_REPLY, handle_turn
 from app.guardrails import SAFE_VERIFY_PROMPT
 from app.models import CallEvent
 from tests.helpers import FailingLLM, ScriptedLLM, text, tool
 
-FUTURE = (date.today() + timedelta(days=3)).isoformat()
+FUTURE = (clock.today() + timedelta(days=3)).isoformat()
 
 
 def event_types(db, call):

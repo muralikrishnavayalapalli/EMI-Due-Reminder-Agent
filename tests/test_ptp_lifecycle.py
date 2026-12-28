@@ -1,12 +1,13 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
+from app import clock
 from app.engine import handle_turn
 from app.models import CallEvent
 from tests.helpers import ScriptedLLM, text, tool
 
 
 def test_confirmed_ptp_ends_once_with_the_recorded_commitment(db, verified_call):
-    promised_date = (date.today() + timedelta(days=3)).isoformat()
+    promised_date = (clock.today() + timedelta(days=3)).isoformat()
 
     record_result = handle_turn(
         db,

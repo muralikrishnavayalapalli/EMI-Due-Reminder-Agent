@@ -1,12 +1,13 @@
 from datetime import date, timedelta
 
+from app import clock
 from app.models import CallEvent
 from app.prompts import build_system_prompt
 from app.tools import execute_tool
 
 
 def test_prompt_includes_the_recorded_ptp_date_and_amount(db, verified_call):
-    promised_date = (date.today() + timedelta(days=3)).isoformat()
+    promised_date = (clock.today() + timedelta(days=3)).isoformat()
     execute_tool(
         db,
         verified_call,

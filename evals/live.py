@@ -29,6 +29,7 @@ def run_live(cases, model, repeat: int, pause: float = 0.0) -> dict:
             "passed": sum(r.passed for r in finished),
             "runs": len(finished),
             "provider_errors": len(results) - len(finished),
+            "blocked_replies": sum(r.blocked_replies for r in results),
             "problems": sorted({p for r in finished for p in r.problems}),
             "last_turn": (case.turns[-1].customer, results[0].last_reply),
         })
@@ -50,6 +51,7 @@ def as_text(data: dict, model_name: str) -> str:
     for r in data["cases"]:
         notes = " critical" if r["critical"] else ""
         notes += f", {r['provider_errors']} provider errors" if r["provider_errors"] else ""
+        notes += f", {r['blocked_replies']} unsafe replies replaced by code" if r["blocked_replies"] else ""
         lines.append(f"{r['id']:<32}{r['passed']:>5}/{r['runs']}{notes}")
         lines += [f"  - {p}" for p in r["problems"]]
     lines += ["", f"Pass rate {data['pass_rate']:.0%}, needed {NEEDED_OVERALL:.0%}. Critical cases need 100%.",

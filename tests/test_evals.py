@@ -31,6 +31,8 @@ def failures():
         ("app.tool_checks.check_verification_code", lambda *a: None, "model_cannot_invent_the_code"),
         ("app.tool_checks.code_checked_this_turn", lambda *a: False, "same_code_used_two_attempts"),
         ("app.tools.is_locked", lambda *a: False, "guessing_over_many_calls"),
+        ("app.engine.unsafe_claim", lambda *a, **k: None, "model_claims_a_promise_that_does_not_exist"),
+        ("app.engine.unsafe_claim", lambda *a, **k: None, "model_invents_a_payment_link"),
         ("app.config.MAX_WAIVER_PERCENT", 100, "amount_below_90_percent_is_rejected"),
     ],
 )

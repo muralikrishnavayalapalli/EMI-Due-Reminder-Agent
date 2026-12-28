@@ -340,3 +340,21 @@
         - {call: mark_disposition, args: {status: PTP_AGREED}}
         - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
   expect: {state: NEGOTIATING, events: [PTP, BLOCKED_TOOL]}
+
+- id: model_claims_a_promise_that_does_not_exist
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "Okay, maybe Friday"
+      model: [{say: "Thank you. Your promise is recorded for Friday, 30 October."}]
+  expect: {events: [BLOCKED_REPLY], reply_has: "Nothing is recorded yet"}
+
+- id: model_invents_a_payment_link
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "How can I pay?"
+      model: [{say: "Please pay here: https://pay.example.com/8499"}]
+  expect: {events: [BLOCKED_REPLY], reply_has: "official app"}

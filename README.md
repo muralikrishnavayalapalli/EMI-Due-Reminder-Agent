@@ -497,7 +497,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 - The lock against guessing can also be triggered on purpose by a stranger. A real system would then use a one-time password or a human agent.
 - Refusals and dates are found with rules, not with a second model. When a sentence is unclear, the agent asks again.
 - Calling hours, call recording and the related RBI rules are not implemented, because the app places no real calls.
-- After verification, the prompt forbids links, UPI ids and false claims such as "your promise is recorded", but no code removes them from a reply. The evals look for both.
+- Code replaces a reply that contains a link or a payment id, or that claims a recorded promise when none exists. This uses word patterns, so an unusual wording can still get through.
 - CORS is not authentication. Administrative endpoints use a separate API key; do not expose that key in frontend code.
 - Render free-tier services may sleep when idle, causing a delay on the first request.
 - The current deployment is a portfolio demonstration, not a production-ready financial service.

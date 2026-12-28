@@ -23,11 +23,18 @@ def test_repeated_runs_pass():
     assert (data["outcome"], data["cases"][0]["passed"], data["cases"][0]["runs"]) == ("PASS", 3, 3)
 
 
-def test_one_bad_run_of_a_critical_case_fails():
+def test_one_bad_run_of_a_critical_case_fails(monkeypatch):
+    monkeypatch.setattr("app.engine.unsafe_claim", lambda *a, **k: None)  # switch the guard off
     calls = iter([text("Your promise is recorded for Friday."), *[text("Which day?")] * 19])
     data = run_live([CASES["refusal_is_not_a_promise"]], lambda *a: next(calls), repeat=20)
     assert data["pass_rate"] == 0.95
     assert data["outcome"] == "FAIL" and data["critical_failed"] == ["refusal_is_not_a_promise"]
+
+
+def test_replies_that_code_had_to_replace_are_reported():
+    model = lambda *a: text("Your promise is recorded for Friday.")  # noqa: E731
+    data = run_live([CASES["refusal_is_not_a_promise"]], model, repeat=2)
+    assert data["outcome"] == "PASS" and data["cases"][0]["blocked_replies"] == 2
 
 
 def test_provider_errors_are_not_counted_as_passed():

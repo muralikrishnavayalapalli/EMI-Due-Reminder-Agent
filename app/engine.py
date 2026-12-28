@@ -5,8 +5,8 @@ from groq import GroqError
 from sqlalchemy.orm import Session
 from app import clock, config
 from app.guardrails import (
-    DNC_RE, HOLD_RE, SAFE_GOODBYE, THIRD_PARTY_RE, clean_reply, fix_weekdays,
-    is_abusive, sanitize_pre_auth_reply, tidy_reply,
+    DNC_RE, HOLD_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
+    clean_reply, fix_weekdays, is_abusive, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
 )
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
@@ -16,6 +16,7 @@ from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
 
 logger = logging.getLogger("emi_agent")
+CLOSING_REPLY = "Thank you for your time. Goodbye."
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
 HOLD_REPLY = "Of course, please take your time. I can wait here for up to two minutes. I'll stay on the line; just say 'I'm ready' whenever you're back."
 HOLD_LIMIT_REPLY = "I'm sorry, I can only wait once during a call. Shall we continue now?"
@@ -146,6 +147,12 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
     reply = clean_reply(reply)
     reply = tidy_reply(reply)
     reply = fix_weekdays(reply, clock.today())
+    if problem := unsafe_claim(reply, promise_recorded=s.ptp_logged):
+        log_event(db, s, "BLOCKED_REPLY", {"reason": problem})
+        if problem == "link or payment id":
+            reply = NO_LINKS_REPLY
+        else:
+            reply = CLOSING_REPLY if s.state == State.ENDED.value else NOTHING_RECORDED_REPLY
     if not s.verified:
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:

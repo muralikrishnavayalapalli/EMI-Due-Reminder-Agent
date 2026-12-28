@@ -40,6 +40,7 @@ class Result:
     provider_errors: int = 0
     tokens: int = 0
     last_reply: str = ""
+    blocked_replies: int = 0
 
     @property
     def passed(self) -> bool:
@@ -104,7 +105,10 @@ def run_case(case: Case, live_model=None) -> Result:
                 if not live_model and model.responses:
                     return Result(case, [f"{len(model.responses)} scripted answers were never used"])
         run.events = call_events(db, run.call)
-        return Result(case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0])
+        blocked = sum(e.type == "BLOCKED_REPLY" for e in run.events)
+        return Result(
+            case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0], blocked
+        )
     except Exception as exc:  # one broken case must not hide the others
         return Result(case, [f"crashed: {exc!r}"], run.provider_errors, run.tokens)
     finally:

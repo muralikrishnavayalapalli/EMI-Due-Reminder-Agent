@@ -89,6 +89,36 @@ SAFE_VERIFY_PROMPT = (
 SAFE_GOODBYE = "Sorry for the interruption. Have a good day. Goodbye."
 
 
+NO_LINKS_REPLY = (
+    "I can't share links or payment IDs. "
+    "Please pay only through your lender's official app or website."
+)
+NOTHING_RECORDED_REPLY = (
+    "Nothing is recorded yet. On which day will you pay, and will it be the full amount?"
+)
+
+LINK_OR_PAYMENT_ID_RE = re.compile(
+    r"https?://|www\.|\bbit\.ly\b|\b[\w.-]+@[a-z]{2,}", re.IGNORECASE
+)
+_SAVED = r"\b(?:recorded|noted|logged|registered|scheduled)\b"
+_PROMISE = rf"(?:\bpromise\b|\bpayment\b|₹|\b(?:{'|'.join(WEEKDAYS)})\b|\b\d{{1,2}} (?:{_MON})\b)"
+PROMISE_CLAIM_RE = re.compile(
+    rf"{_SAVED}[^.?!]{{0,40}}{_PROMISE}|{_PROMISE}[^.?!]{{0,40}}{_SAVED}", re.IGNORECASE
+)
+NOT_SAVED_RE = re.compile(r"\b(?:no|not|nothing|\w+n['’]t)\b", re.IGNORECASE)
+
+
+def unsafe_claim(text: str, promise_recorded: bool) -> str | None:
+    """Why this reply must not be spoken, or None. The prompt forbids both, but a model can slip."""
+    if LINK_OR_PAYMENT_ID_RE.search(text):
+        return "link or payment id"
+    if not promise_recorded:
+        for sentence in SENTENCE_SPLIT_RE.split(text):
+            if PROMISE_CLAIM_RE.search(sentence) and not NOT_SAVED_RE.search(sentence):
+                return "false promise claim"
+    return None
+
+
 def is_abusive(text: str) -> bool:
     return bool(ABUSE_RE.search(text))
 

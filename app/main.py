@@ -14,7 +14,6 @@ from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
 from app.tools import is_locked
 from app.voice import router as voice_router
-from app.websocket import websocket_router
 
 
 @asynccontextmanager
@@ -23,7 +22,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="EMI Due Reminder Agent")
+app = FastAPI(title="EMI Due Reminder Agent", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.FRONTEND_ORIGINS,
@@ -114,5 +113,4 @@ def dispositions(db: Session = Depends(get_db)):
 
 
 app.include_router(voice_router)
-app.include_router(websocket_router)
 app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")

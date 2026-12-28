@@ -8,7 +8,6 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./maya.db")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "dev-key")
-API_TOKEN = os.getenv("API_TOKEN", "test_token")
 STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 STT_LANGUAGE = os.getenv("GROQ_STT_LANGUAGE", "en")
 STT_NO_SPEECH_MAX = 0.6   # drop segments the model thinks are not speech

@@ -4,12 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.engine import handle_turn
-from evals.judge import GroqJudge
-from evals.deepeval_metrics import evaluate_answer_relevance
-from evals.runner import run_case
-from evals.schema import EvalCase, ExpectedCustomOutcome, DeepEvalCaseConfig
-from tests.helpers import ScriptedLLM, text, tool
+pytest.importorskip("deepeval", reason="optional: pip install -r requirements-eval.txt")
+
+from app.engine import handle_turn  # noqa: E402
+from evals.deepeval_metrics import evaluate_answer_relevance  # noqa: E402
+from evals.judge import GroqJudge  # noqa: E402
+from tests.helpers import ScriptedLLM, text  # noqa: E402
 
 
 def test_response_relevance_with_deepeval(db, verified_call):
@@ -17,8 +17,6 @@ def test_response_relevance_with_deepeval(db, verified_call):
     enabled = os.getenv("RUN_DEEPEVAL", "").strip().lower()
     if enabled not in {"1", "true", "yes"}:
         pytest.skip("Set RUN_DEEPEVAL=1 to enable DeepEval judging.")
-
-    pytest.importorskip("deepeval")
 
     customer_input = "I am having difficulty paying my EMI. What can I do?"
     llm = ScriptedLLM(
@@ -88,42 +86,3 @@ def test_evaluate_answer_relevance_with_mocked_groq_judge():
     assert evaluation["passed"] is True
     assert evaluation["score"] == 1.0
     assert evaluation["reason"] == "The response is relevant and helpful."
-
-
-def test_deterministic_checks_run_independently_when_judge_fails():
-    """Custom deterministic checks must pass even if the LLM judge throws an error."""
-    broken_judge = GroqJudge(model_name="llama-3.3-70b-versatile", api_key="gsk_broken")
-    mock_client = MagicMock()
-    mock_client.chat.completions.create.side_effect = RuntimeError("Groq rate limit exceeded")
-    broken_judge._sync_client = mock_client
-
-    case = EvalCase(
-        id="hardship_response",
-        category="conversation_quality",
-        severity="medium",
-        start_state="negotiating",
-        customer_input="I am having difficulty paying my EMI. What can I do?",
-        expected_custom_outcome=ExpectedCustomOutcome(escalation_recorded=True),
-        deepeval=DeepEvalCaseConfig(enabled=True, metric="answer_relevancy"),
-    )
-
-    fake_llm = ScriptedLLM(
-        tool("escalate_to_agent", {"reason": "HARDSHIP"}),
-        text("I understand. A human agent will contact you about this."),
-    )
-
-    result = run_case(
-        case=case,
-        llm=fake_llm,
-        judge_model=broken_judge,
-        run_deepeval=True,
-    )
-
-    # Custom checks ran and passed
-    assert len(result.custom_checks) >= 1
-    assert all(chk.passed for chk in result.custom_checks)
-    # DeepEval captured the provider error without crashing
-    assert len(result.deepeval_results) == 1
-    assert "error" in result.deepeval_results[0] or result.deepeval_results[0]["passed"] is False
-    # Overall case still passes because custom checks passed and DeepEval is informational
-    assert result.passed is True

@@ -241,8 +241,19 @@ def ptp_logged_this_turn(messages: list[dict]) -> bool:
     )
 
 
+def code_checked_this_turn(messages: list[dict]) -> bool:
+    """One customer message may use one attempt, even if the model repeats the call."""
+    last_user = _last_user_index(messages)
+    return any(
+        m.get("role") == "tool" and '"verified"' in (m.get("content") or "")
+        for m in messages[last_user + 1:]
+    )
+
+
 def check_tool_request(name: str, args: dict, messages: list[dict], today: date) -> str | None:
     if name == "verify_customer":
+        if code_checked_this_turn(messages):
+            return "This code was already checked. Ask the customer to repeat the digits."
         return check_verification_code(args, messages)
     if name == "log_promise_to_pay":
         return check_ptp_date(args, messages, today)

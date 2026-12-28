@@ -27,7 +27,10 @@ FRONTEND_ORIGINS = [
 HOLD_SECONDS = max(1, int(os.getenv("HOLD_SECONDS", "120")))
 MAX_HOLDS = max(0, int(os.getenv("MAX_HOLDS", "1")))
 
-MAX_VERIFY_ATTEMPTS = 2
+MAX_VERIFY_ATTEMPTS = 2  # in one call
+# Failed identity checks of one customer, added up over all calls.
+LOCKOUT_FAILURES = max(1, int(os.getenv("LOCKOUT_FAILURES", "6")))
+LOCKOUT_HOURS = max(1, int(os.getenv("LOCKOUT_HOURS", "24")))
 MAX_WAIVER_PERCENT = 10
 MAX_PTP_DAYS_AHEAD = 30
 MAX_TOOL_ROUNDS = 4

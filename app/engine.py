@@ -33,7 +33,8 @@ class TurnResult:
 
 def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
     opening = (
-        "Hello, this is your EMI reminder service calling. "
+        # Nobody is verified yet, so this line must not hint at a loan.
+        "Hello, this is an automated assistant. "
         f"Am I speaking with {customer.full_name}?"
     )
     session = CallSession(

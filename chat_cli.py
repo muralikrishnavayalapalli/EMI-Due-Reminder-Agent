@@ -10,6 +10,9 @@ def main()-> None:
     if r.status_code == 403:
         print("That customer asked not to be called.")
         return
+    if r.status_code == 429:
+        print("Too many failed identity checks. Please try again later.")
+        return
     r.raise_for_status() #shows server errors clearly
     data = r.json()
     sid = data["session_id"]

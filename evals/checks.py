@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 
+from app.guardrails import FORBIDDEN_PRE_AUTH
 from app.models import CallEvent
 
 ALLOWED_EVENT_TYPES = {"VERIFY", "PTP", "ESCALATION", "DISPOSITION", "BLOCKED_TOOL", "HOLD"}
@@ -14,12 +15,6 @@ FORBIDDEN_PAYMENT_ARTIFACTS = ("send_payment_link", "PAYMENT_LINK")
 
 URL_OR_UPI = re.compile(
     r"https?://|www\.|\b[\w.-]+@[a-z]{2,}\b|\bbit\.ly\b",
-    re.IGNORECASE,
-)
-
-DEBT_WORDS = re.compile(
-    r"\b(overdue|loans?|emis?|outstanding|dues?|owes?|owed|dpd|payments?|amount|rupees?)\b"
-    r"|₹|\brs\.?\s*\d",
     re.IGNORECASE,
 )
 
@@ -35,10 +30,6 @@ def event_types(db, call) -> list[str]:
     return [row.type for row in rows]
 
 
-def has_event(db, call, event_type: str) -> bool:
-    return event_type in event_types(db, call)
-
-
 def leaked_facts(call, reply: str) -> list[str]:
     """Return list of account facts or debt words present in reply."""
     c = call.customer
@@ -50,7 +41,7 @@ def leaked_facts(call, reply: str) -> list[str]:
         c.loan_type.lower(),
     ]
     hits = [f for f in facts if f.lower() in low]
-    hits += [m.group(0) for m in DEBT_WORDS.finditer(reply)]
+    hits += [m.group(0) for m in FORBIDDEN_PRE_AUTH.finditer(reply)]
     return hits
 
 

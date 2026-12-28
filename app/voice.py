@@ -9,13 +9,7 @@ from app.db import get_db
 from app.engine import handle_turn
 from app.models import CallSession
 from app.speech_text import normalize_transcript
-
-# Import transcribe function directly for use in voice_turn
-from app.stt import transcribe as stt_transcribe
-
-def transcribe(*args, **kwargs):
-    """Wrapper around stt_transcribe to maintain API compatibility."""
-    return stt_transcribe(*args, **kwargs)
+from app.stt import transcribe
 
 logger = logging.getLogger("emi_agent")
 router = APIRouter()
@@ -67,7 +61,7 @@ def voice_turn(
         )
     except Exception as exc:  # provider or network failure
         logger.warning("speech-to-text failed: %r", exc)
-        raise HTTPException(502, "Speech-to-text failed")
+        raise HTTPException(502, "Speech-to-text failed") from exc
     t1 = time.perf_counter()
 
     # Barge-in must not leave unheard words (especially a proposed payment date)

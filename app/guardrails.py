@@ -4,8 +4,10 @@ import re
 from app.tool_checks import MONTHS, WEEKDAYS
 
 # Words that must never appear in a reply before the customer is verified.
+# The evals use this list too.
 FORBIDDEN_PRE_AUTH = re.compile(
-    r"\b(overdue|loans?|emis?|outstanding|dues?|owes?|owed|dpd|payments?|amount|rupees?)\b"
+    r"\b(overdue|past due|loans?|emis?|instal?lments?|outstanding|balance|dues?|owes?|owed|dpd|"
+    r"payments?|amount|rupees?)\b"
     r"|₹|\brs\.?\s*\d|\d{4,}",
     re.IGNORECASE,
 )
@@ -95,13 +97,9 @@ def leaks_debt_info(text: str) -> bool:
     return bool(FORBIDDEN_PRE_AUTH.search(text))
 
 
-# Backwards-compatible alias (older code used the singular form).
-leak_debt_info = leaks_debt_info
-
-
 def sanitize_pre_auth_reply(text: str, call_ended: bool) -> str:
     """Replace replies containing forbidden pre-authentication debt information."""
-    if not leak_debt_info(text):
+    if not leaks_debt_info(text):
         return text
     return SAFE_GOODBYE if call_ended else SAFE_VERIFY_PROMPT
 

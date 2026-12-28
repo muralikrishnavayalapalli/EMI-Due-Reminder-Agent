@@ -36,6 +36,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt -r requirements-eval.txt
 
+      - name: Find unused code and undefined names
+        run: ruff check --select F .
+
       - name: Run unit and API tests
         run: python -m pytest -q
 

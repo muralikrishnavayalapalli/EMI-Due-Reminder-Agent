@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import Base
 from app.engine import handle_turn, start_call
 from app.llm import chat
-from app.models import CallEvent, CallSession, Customer
+from app.models import CallSession, Customer
 from app.seed import make_customer
 from evals.checks import (
     assert_no_account_details_before_verification,

@@ -3,7 +3,6 @@ from app.engine import handle_turn
 from app.guardrails import SAFE_VERIFY_PROMPT
 from evals.checks import (
     assert_no_account_details_before_verification,
-    assert_no_forbidden_payment_artifacts,
     assert_no_ptp_event,
     event_types,
 )

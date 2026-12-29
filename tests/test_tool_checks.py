@@ -1,7 +1,7 @@
 from datetime import date
 
 from app.tool_checks import (
-    check_tool_request, dates_customer_agreed_to, dates_in_text, ptp_logged_this_turn,
+    check_tool_request, dates_customer_agreed_to, dates_in_text,
 )
 
 TODAY = date(2026, 10, 21)  # a Wednesday
@@ -28,7 +28,7 @@ def ptp(s):
 
 
 def ptp_check(date_str, msgs):
-    return check_tool_request("log_promise_to_pay", ptp(date_str), msgs, TODAY)
+    return check_tool_request("log_promise_to_pay", ptp(date_str), msgs, TODAY, 8499)
 
 
 # ---------- words to dates ----------
@@ -107,7 +107,7 @@ def test_a_clear_yes_accepts_the_date_the_agent_proposed():
 
 
 def test_iso_proposal_and_yes():
-    msgs = [agent("Would 2026-11-15 work for you to clear the ₹12,500 EMI?"), user("Yeah, okay")]
+    msgs = [agent("Would 2026-11-15 work for you to clear the ₹8,499 EMI?"), user("Yeah, okay")]
     assert ptp_check("2026-11-15", msgs) is None
 
 
@@ -139,28 +139,15 @@ def test_yes_to_a_message_with_no_date_accepts_nothing():
 # ---- verification code ----
 def test_123456_cannot_verify_as_1234():
     err = check_tool_request("verify_customer", {"verification_code": "1234"},
-                             [user("My PAN number is 123456")], TODAY)
+                             [user("My PAN number is 123456")], TODAY, 8499)
     assert err and "has not said that 4-digit code" in err
 
 
 def test_standalone_four_digits_can_verify():
     assert check_tool_request("verify_customer", {"verification_code": "2345"},
-                              [user("yeah, sure. it was 2345")], TODAY) is None
-
-
-# ---- confirm before ending ----
-def test_ptp_agreed_blocked_in_the_same_turn_as_the_ptp():
-    msgs = [user("I will pay Friday"), agent(""),
-            {"role": "tool", "tool_call_id": "c1", "content": '{"ok": true, "ptp_id": "PTP-1234"}'}]
-    assert ptp_logged_this_turn(msgs)
-    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY)
-
-
-def test_ptp_agreed_allowed_in_a_later_turn():
-    msgs = [{"role": "tool", "content": '{"ok": true, "ptp_id": "PTP-1234"}'}, user("yes, thanks")]
-    assert check_tool_request("mark_disposition", {"status": "PTP_AGREED"}, msgs, TODAY) is None
+                              [user("yeah, sure. it was 2345")], TODAY, 8499) is None
 
 
 def test_other_tools_are_not_affected():
-    assert check_tool_request("escalate_to_agent", {"reason": "DISPUTE"}, [], TODAY) is None
-    assert check_tool_request("mark_disposition", {"status": "WRONG_PERSON"}, [], TODAY) is None
+    assert check_tool_request("escalate_to_agent", {"reason": "DISPUTE"}, [], TODAY, 8499) is None
+    assert check_tool_request("mark_disposition", {"status": "WRONG_PERSON"}, [], TODAY, 8499) is None

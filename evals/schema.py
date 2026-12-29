@@ -35,6 +35,8 @@ class Expected(Strict):
     tools: list[str] | None = None  # what the model asked for, in order
     ptp_date: str | None = None
     ptp_amount: int | None = None
+    proposed_date: str | None = None  # not confirmed by the customer yet
+    proposed_amount: int | None = None
     warnings: int | None = None
     model_calls: int | None = None
     do_not_call: bool | None = None

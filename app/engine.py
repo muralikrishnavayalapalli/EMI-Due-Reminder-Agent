@@ -12,6 +12,7 @@ from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
+from app.promises import confirm_promise, lock_call, open_proposal, read_back, reads_back
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
 
@@ -120,7 +121,10 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
             args = {}
-        problem = check_tool_request(tc.function.name, args, messages, clock.today())
+        lock_call(db, s)
+        problem = check_tool_request(
+            tc.function.name, args, messages, clock.today(), s.customer.overdue_amount
+        )
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,
@@ -140,6 +144,7 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     return None, messages
 
 def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> TurnResult:
+    lock_call(db, s)
     hold_seconds = getattr(s, "_hold_seconds", 0)
     s._hold_seconds = 0
 
@@ -147,8 +152,16 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
     reply = clean_reply(reply)
     reply = tidy_reply(reply)
     reply = fix_weekdays(reply, clock.today())
-    if problem := unsafe_claim(reply, promise_recorded=s.ptp_logged):
+    problem = unsafe_claim(reply, promise_recorded=s.ptp_logged)
+    if problem:
         log_event(db, s, "BLOCKED_REPLY", {"reason": problem})
+    proposal = open_proposal(db, s) if s.state == State.NEGOTIATING.value else None
+    just_proposed, s._just_proposed = getattr(s, "_just_proposed", False), False
+    if proposal and just_proposed and (problem or not reads_back(reply, proposal)):
+        reply = read_back(proposal)  # the customer must hear exactly what will be saved
+    elif proposal and problem == "false promise claim":
+        reply = read_back(proposal)
+    elif problem:
         if problem == "link or payment id":
             reply = NO_LINKS_REPLY
         else:
@@ -173,8 +186,10 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
     user_text = (user_text or "").strip()
+    lock_call(db, s)
     reply = precheck(db, s, user_text)
     if reply is None:
+        confirm_promise(db, s, user_text)
         messages = build_messages(s, user_text)
         for _ in range(config.MAX_TOOL_ROUNDS):
             reply, messages = llm_round(db, s, messages, llm)

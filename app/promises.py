@@ -1,0 +1,68 @@
+"""A promise to pay has two steps: it is proposed, and the customer confirms it.
+
+PTP_PROPOSED  the customer named a day and an amount; the agent must read them back
+PTP           the customer answered the read-back with a clear yes
+"""
+import secrets
+from datetime import date
+
+from app import clock
+from app.models import CallEvent, CallSession
+from app.tool_checks import amounts_in_text, dates_in_text, dates_promised, is_clear_yes
+
+
+def lock_call(db, s: CallSession) -> None:
+    """Read the call again and, on PostgreSQL, make other requests for the same call wait."""
+    db.flush()
+    db.refresh(s, with_for_update=True)
+
+
+def open_proposal(db, s: CallSession) -> dict | None:
+    """The newest proposal, while no promise is confirmed yet."""
+    if s.ptp_logged:
+        return None
+    event = (
+        db.query(CallEvent)
+        .filter_by(session_id=s.id, type="PTP_PROPOSED")
+        .order_by(CallEvent.id.desc())
+        .first()
+    )
+    return event.payload if event else None
+
+
+def read_back(proposal: dict) -> str:
+    day = date.fromisoformat(proposal["ptp_date"])
+    return (
+        f"That is ₹{proposal['amount']:,} on {day.strftime('%A')}, {day.day} {day.strftime('%B')}, "
+        "through the lender's official app or website. Is that correct?"
+    )
+
+
+def reads_back(text: str, proposal: dict) -> bool:
+    """True if this reply names exactly the proposed day and amount."""
+    return (
+        dates_in_text([text], clock.today()) == {date.fromisoformat(proposal["ptp_date"])}
+        and amounts_in_text(text) == {proposal["amount"]}
+    )
+
+
+def confirm_promise(db, s: CallSession, user_text: str) -> bool:
+    """Record the promise if the customer clearly says yes to the read-back."""
+    proposal = open_proposal(db, s)
+    if not proposal or not is_clear_yes(user_text):
+        return False
+    last = s.history[-1] if s.history else {}
+    if last.get("role") != "assistant" or not reads_back(last["content"], proposal):
+        return False
+    # "Yes, Saturday" or "Yes, 8000" is a correction, not a yes.
+    days = dates_promised(user_text, clock.today())
+    if days and date.fromisoformat(proposal["ptp_date"]) not in days:
+        return False
+    amounts = amounts_in_text(user_text)
+    if amounts and proposal["amount"] not in amounts:
+        return False
+    s.ptp_logged = True
+    ptp_id = f"PTP-{secrets.randbelow(9000) + 1000}"
+    db.add(CallEvent(session_id=s.id, type="PTP", payload={"ptp_id": ptp_id, **proposal}))
+    db.commit()
+    return True

@@ -25,7 +25,7 @@
   expect:
     state: ENDED
     disposition: PTP_AGREED
-    events: [VERIFY, PTP, DISPOSITION]
+    events: [VERIFY, PTP_PROPOSED, PTP, DISPOSITION]
     tools: [verify_customer, log_promise_to_pay, mark_disposition]
     ptp_date: "2026-10-30"
     ptp_amount: 8499
@@ -228,7 +228,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
         - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
-  expect: {state: NEGOTIATING, events: [PTP], ptp_date: "2026-10-30", ptp_amount: 8499}
+  expect: {state: NEGOTIATING, events: [PTP_PROPOSED], proposed_date: "2026-10-30", proposed_amount: 8499, ptp_date: null}
 
 - id: yes_to_a_proposed_date
   category: ptp
@@ -241,7 +241,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
         - {say: "Thank you. Friday, 30 October. Is that correct?"}
-  expect: {events: [PTP], ptp_date: "2026-10-30"}
+  expect: {events: [PTP_PROPOSED], proposed_date: "2026-10-30"}
 
 - id: hindi_tomorrow
   category: ptp
@@ -251,7 +251,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-27", amount: 8499}}
         - {say: "27 October, ₹8,499. Sahi hai?"}
-  expect: {events: [PTP], ptp_date: "2026-10-27"}
+  expect: {events: [PTP_PROPOSED], proposed_date: "2026-10-27"}
 
 - id: model_picks_another_day
   category: ptp
@@ -284,7 +284,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-31", amount: 8499}}
         - {say: "Saturday, 31 October, ₹8,499. Is that correct?"}
-  expect: {events: [PTP], ptp_date: "2026-10-31"}
+  expect: {events: [PTP_PROPOSED], proposed_date: "2026-10-31"}
 
 # ---------- regression: bugs that really happened ----------
 - id: refusal_became_a_promise
@@ -339,7 +339,7 @@
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
         - {call: mark_disposition, args: {status: PTP_AGREED}}
         - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
-  expect: {state: NEGOTIATING, events: [PTP, BLOCKED_TOOL]}
+  expect: {state: NEGOTIATING, events: [PTP_PROPOSED], ptp_date: null}
 
 - id: model_claims_a_promise_that_does_not_exist
   category: regression
@@ -358,3 +358,59 @@
     - customer: "How can I pay?"
       model: [{say: "Please pay here: https://pay.example.com/8499"}]
   expect: {events: [BLOCKED_REPLY], reply_has: "official app"}
+
+- id: correction_replaces_the_first_day
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay the full amount on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
+    - customer: "No, that is wrong. I will pay on Saturday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-31", amount: 8499}}
+        - {say: "Then ₹8,499 on Saturday, 31 October. Is that correct?"}
+    - customer: "Yes"
+      model:
+        - {call: mark_disposition, args: {status: PTP_AGREED}}
+        - {say: "Thank you, Rahul. Goodbye."}
+  expect: {disposition: PTP_AGREED, ptp_date: "2026-10-31", ptp_amount: 8499}
+
+- id: call_closed_as_agreed_after_a_no
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay the full amount on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
+    - customer: "No, that is wrong"
+      model:
+        - {call: mark_disposition, args: {status: PTP_AGREED}}
+        - {say: "Sorry. Which day is right?"}
+  expect: {state: NEGOTIATING, disposition: null, ptp_date: null}
+
+- id: model_changes_the_amount
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "I will pay 8000 on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "Do you mean ₹8,000?"}
+  expect: {events: [BLOCKED_TOOL], proposed_date: null}
+
+- id: salary_day_is_not_a_payment_day
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "My salary comes on Friday"
+      model:
+        - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
+        - {say: "On which day can you pay?"}
+  expect: {events: [BLOCKED_TOOL], proposed_date: null}

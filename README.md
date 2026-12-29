@@ -141,7 +141,7 @@ The application exposes state-specific tools to the LLM. The server validates ea
 | Tool | Purpose |
 |---|---|
 | `verify_customer` | Verify the supplied four-digit PAN suffix or birth year against salted hashes |
-| `log_promise_to_pay` | Record an agreed payment date and amount subject to application rules |
+| `log_promise_to_pay` | Propose a payment date and amount. The application records the promise only after the customer confirms the read-back |
 | `escalate_to_agent` | Record a request for human follow-up |
 | `mark_disposition` | Record the final or permitted conversation outcome |
 

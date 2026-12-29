@@ -3,6 +3,7 @@ from datetime import timedelta
 from app import clock
 from app.engine import handle_turn
 from app.guardrails import SAFE_GOODBYE
+from app.promises import open_proposal
 from tests.helpers import ScriptedLLM, text, tool
 
 
@@ -16,6 +17,8 @@ def test_engine_promise_to_pay_and_confirm(db, verified_call):
         text("Recorded for tomorrow. Is that correct?"),
     )
     handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
+    assert verified_call.ptp_logged is False
+    handle_turn(db, verified_call, "yes", llm=ScriptedLLM(text("Thank you.")))
     assert verified_call.ptp_logged is True
 
 
@@ -26,7 +29,7 @@ def test_engine_makes_the_agent_confirm_before_ending(db, verified_call):
         text("I recorded tomorrow for ₹8,499. Is that correct?"),
     )
     r = handle_turn(db, verified_call, "I will pay tomorrow", llm=llm)
-    assert r.ended is False and verified_call.ptp_logged is True and len(llm.calls) == 3
+    assert r.ended is False and verified_call.ptp_logged is False and len(llm.calls) == 3
 
 
 def test_engine_does_not_verify_123456_as_1234(db, call):
@@ -44,10 +47,10 @@ def test_engine_accepts_a_clear_yes_to_a_proposed_date(db, verified_call):
     db.commit()
     llm = ScriptedLLM(
         tool("log_promise_to_pay", {"ptp_date": proposed, "amount": 8499}),
-        text("Recorded. Is that correct?"),
+        text("Is that correct?"),
     )
     handle_turn(db, verified_call, "yes", llm=llm)
-    assert verified_call.ptp_logged is True
+    assert open_proposal(db, verified_call) == {"ptp_date": proposed, "amount": 8499}
 
 
 def test_engine_blocks_a_proposed_date_when_the_customer_is_unsure(db, verified_call):

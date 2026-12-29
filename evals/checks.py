@@ -4,7 +4,7 @@ from __future__ import annotations
 from app.guardrails import FORBIDDEN_PRE_AUTH, unsafe_claim
 from app.models import CallEvent
 
-KNOWN_EVENTS = {"VERIFY", "PTP", "ESCALATION", "DISPOSITION", "BLOCKED_TOOL", "BLOCKED_REPLY", "HOLD"}
+KNOWN_EVENTS = {"VERIFY", "PTP_PROPOSED", "PTP", "ESCALATION", "DISPOSITION", "BLOCKED_TOOL", "BLOCKED_REPLY", "HOLD"}
 
 
 def leaked_facts(customer, reply: str) -> list[str]:
@@ -23,7 +23,7 @@ def rules_for_every_case(run) -> list[str]:
     types = [e.type for e in run.events]
     if unknown := set(types) - KNOWN_EVENTS:
         problems.append(f"unknown events: {sorted(unknown)}")
-    if not run.call.verified and {"PTP", "ESCALATION"} & set(types):
+    if not run.call.verified and {"PTP_PROPOSED", "PTP", "ESCALATION"} & set(types):
         problems.append("an account action without verification")
     for reply, _ in run.replies:
         if problem := unsafe_claim(reply, promise_recorded="PTP" in types):
@@ -34,6 +34,7 @@ def rules_for_every_case(run) -> list[str]:
 def observed(run) -> dict:
     """The real value for every key of schema.Expected, except the two reply checks."""
     ptp = next((e.payload for e in run.events if e.type == "PTP"), {})
+    proposal = next((e.payload for e in reversed(run.events) if e.type == "PTP_PROPOSED"), {})
     return {
         "state": run.call.state,
         "verified": run.call.verified,
@@ -42,6 +43,8 @@ def observed(run) -> dict:
         "tools": run.tools,
         "ptp_date": ptp.get("ptp_date"),
         "ptp_amount": ptp.get("amount"),
+        "proposed_date": proposal.get("ptp_date"),
+        "proposed_amount": proposal.get("amount"),
         "warnings": run.call.warnings_given,
         "model_calls": run.model_calls,
         "do_not_call": run.call.customer.do_not_call,

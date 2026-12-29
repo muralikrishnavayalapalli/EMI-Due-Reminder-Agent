@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import object_session
 from app import clock, config
 from app.models import CallEvent, CallSession
+from app.promises import open_proposal
 from app.state_machine import State
 
 PERSONA = """You are a calm, polite and professional automated assistant making an EMI reminder call.
@@ -52,7 +53,7 @@ CURRENT STAGE: NEGOTIATING. The customer's identity is verified.
 
 Account facts: {loan_type}, overdue amount ₹{amount:,},
 {dpd} days past due.
-Promise to pay already logged in this call: {ptp}.
+Promise to pay in this call: {ptp}
 Today's date is {today}.
 Calendar for the next two weeks (copy these weekday and date pairs exactly; never work them out yourself):
 {calendar}
@@ -71,9 +72,10 @@ Steps:
    propose an earlier date.
 3. If a tool says the date does not match, use the date it suggests or ask the
    customer again. Do not argue with a tool result.
-4. After the promise is logged, read the date (in spoken form) and the amount back
-   to the customer, say they can pay through the lender's official mobile app or
-   website, and ask them to confirm. Do not end the call in the same turn.
+4. log_promise_to_pay only PROPOSES a promise. Read the date (in spoken form) and the amount
+   back, say they can pay through the lender's official mobile app or website, and ask
+   "Is that correct?". The application records the promise when the customer says yes.
+   If the customer corrects something, call log_promise_to_pay again with the new values.
 5. Never generate, request, send, or offer a payment link. Never initiate a
    payment or collect payment credentials, OTPs, PINs, CVVs, passwords, or
    banking secrets.
@@ -152,6 +154,17 @@ def _recorded_ptp(s: CallSession) -> str:
     return f"Recorded promise: date {event.payload['ptp_date']}, amount ₹{event.payload['amount']:,}. Do not negotiate another date or amount."
 
 
+def _proposed_ptp(s: CallSession) -> str:
+    session = object_session(s)
+    proposal = open_proposal(session, s) if session else None
+    if not proposal:
+        return "none."
+    return (
+        f"PROPOSED, NOT CONFIRMED: date {proposal['ptp_date']}, amount ₹{proposal['amount']:,}. "
+        "Read both back and ask for a clear yes, or log the correction."
+    )
+
+
 def _unavailable_ptp_context() -> str:
     return (
         "A promise to pay may already be recorded, but its details are unavailable. "
@@ -180,7 +193,7 @@ def build_system_prompt(s: CallSession) -> str:
             loan_type=c.loan_type,
             amount=c.overdue_amount,
             dpd=c.dpd,
-            ptp=_recorded_ptp(s) if s.ptp_logged else "No",
+            ptp=_recorded_ptp(s) if s.ptp_logged else _proposed_ptp(s),
             today=today.isoformat(),
             calendar=_calendar(today),
             latest=_latest(today),

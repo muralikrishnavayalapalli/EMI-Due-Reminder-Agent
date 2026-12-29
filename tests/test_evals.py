@@ -30,6 +30,8 @@ def failures():
         ("app.tool_checks.dates_promised", lambda text, today: dates_in_text([text], today), "refusal_became_a_promise"),
         ("app.tool_checks.check_verification_code", lambda *a: None, "model_cannot_invent_the_code"),
         ("app.tool_checks.code_checked_this_turn", lambda *a: False, "same_code_used_two_attempts"),
+        ("app.tool_checks.check_amount", lambda *a: None, "model_changes_the_amount"),
+        ("app.promises.is_clear_yes", lambda t: True, "call_closed_as_agreed_after_a_no"),
         ("app.tools.is_locked", lambda *a: False, "guessing_over_many_calls"),
         ("app.engine.unsafe_claim", lambda *a, **k: None, "model_claims_a_promise_that_does_not_exist"),
         ("app.engine.unsafe_claim", lambda *a, **k: None, "model_invents_a_payment_link"),

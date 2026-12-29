@@ -1,7 +1,7 @@
 # Run the app together with a Postgres database:
 #   docker compose up --build
 #   docker compose run --rm app python -m app.seed     # create the demo customer (first time)
-# Then open http://localhost:8000/docs
+# Then open http://localhost:8001/docs
 #
 # Secrets come from your local .env file (never commit it):
 #   GROQ_API_KEY=...   ADMIN_API_KEY=...

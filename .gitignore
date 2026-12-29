@@ -7,10 +7,7 @@ __pycache__/
 .pytest_cache/
 EMI_Due_Reminder_Agent_Feature_Guides
 EMI_Due_Reminder_Agent_Feature_Guides/*
-CONCEPTS.md
-BUILD_AND_DEBUG.md
 
-evals/results/
 .agents/
 ROADMAP.md
 tmp/cluade.md

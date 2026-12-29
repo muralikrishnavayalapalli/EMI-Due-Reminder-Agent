@@ -153,6 +153,8 @@ The backend contains an audio upload route (`POST /calls/{session_id}/voice`), G
 
 ## 🏗️ Architecture and conversation flow
 
+> The images show Version 1. The voice page, the two-step promise and the lock against guessing came later.
+
 ![System Architecture](assets/01-system-architecture.png)
 
 A text turn follows this high-level path:
@@ -484,6 +486,8 @@ python -m evals.run_eval --category ptp --json report.json
 python -m evals.run_eval --live --repeat 3 --pause 5
 python -m evals.run_eval --live --repeat 3 --judge
 ```
+
+Every live run is saved in `evals/results/` with the model, the date, the commit and all conversations. Commit one of these files to show a result that others can check. No live result is part of the repository yet.
 
 `--judge` needs `requirements-eval.txt`. The judge scores relevance for information only and never changes the result. Exit codes: `0` passed, `1` failed, `2` live run not complete.
 

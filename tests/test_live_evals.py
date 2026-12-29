@@ -1,4 +1,6 @@
 """The live pipeline, tested with a fake model. No test here calls Groq."""
+import json
+
 from groq import GroqError
 
 from app import config
@@ -54,3 +56,21 @@ def test_live_needs_a_key(monkeypatch, capsys):
     monkeypatch.setattr(config, "GROQ_API_KEY", "")
     assert main(["--live"]) == 2
     assert "GROQ_API_KEY" in capsys.readouterr().out
+
+
+def test_a_live_result_can_be_checked_later(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(config, "GROQ_API_KEY", "test-only")
+    monkeypatch.setattr("app.llm.chat", careful)
+    monkeypatch.setattr("evals.run_eval.RESULTS", tmp_path)
+    assert main(["--live", "--case", "refusal_is_not_a_promise", "--repeat", "2"]) == 0
+    (saved,) = tmp_path.glob("*.json")
+    assert str(saved) in capsys.readouterr().out
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    about = data["about"]
+    assert about["model"] == config.GROQ_MODEL and about["repeat"] == 2
+    assert about["commit"] and about["started_at"].endswith("+00:00") and "temperature" in about
+    first, second = data["conversations"]
+    assert (first["case"], first["run"], second["run"]) == ("refusal_is_not_a_promise", 1, 2)
+    assert first["passed"] is True and first["events"] == []
+    assert [m["role"] for m in first["messages"]] == ["assistant", "user", "assistant"]
+    assert "test-only" not in saved.read_text(encoding="utf-8")

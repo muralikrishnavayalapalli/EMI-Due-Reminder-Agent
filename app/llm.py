@@ -1,5 +1,7 @@
 from groq import Groq
-from app import config 
+from app import config
+
+TEMPERATURE = 0.1  # low: the answers should not vary much
 
 _client: Groq | None = None
 def _get_client() -> Groq:
@@ -12,7 +14,7 @@ def chat(messages: list[dict], tools: list[dict]):
     kwargs = dict(
         model = config.GROQ_MODEL,
         messages = messages,
-        temperature = 0.1,
+        temperature = TEMPERATURE,
         max_tokens = 800,
     )
     if tools:

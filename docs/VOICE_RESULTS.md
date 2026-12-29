@@ -34,7 +34,7 @@
 
 ## V5 implementation status — 2026-11-10
 
-The V5 code has been added on the feature/voice branch. This section records implementation scope only; the browser and microphone checks below have **not** been run in this development environment, so no PASS result is claimed.
+The V5 code is part of `main`. This section records implementation scope only; the browser and microphone checks below have **not** been run in this development environment, so no PASS result is claimed.
 
 | Feature | Implemented behavior | Validation still required |
 |---|---|---|

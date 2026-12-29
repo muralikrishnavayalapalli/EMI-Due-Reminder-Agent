@@ -1,5 +1,7 @@
 # Architecture Assets — Version 1
 
+> **This document describes Version 1 and is kept as history.** Version 1 was text only. Since then, the project has gained a voice page, a two-step promise (`PTP_PROPOSED`, then `PTP`), a lock against guessing, request IDs and an eval pipeline. Trust the code and `README.md`.
+
 This folder contains 12 high-resolution PNG architecture diagrams. Image titles use descriptive technical labels and intentionally omit the project name.
 
 1. `01-system-architecture.png` — System Architecture

@@ -10,6 +10,7 @@ from app import clock, config
 from app.models import CallEvent, CallSession, Customer, utcnow
 from app.security import hash_code, mask_name
 from app.state_machine import ALLOWED_TOOLS, State, Tool, next_state
+from app.tracing import request_id
 
 # ---------- Argument schemas (also used to generate the LLM tool schemas) ----------
 class VerifyArgs(BaseModel):
@@ -90,12 +91,20 @@ def schemas_for_state(state: State) -> list[dict]:
 
 
 def log_event(db, s: CallSession, type_: str, payload: dict) -> None:
+    if current := request_id.get():
+        payload = {**payload, "request_id": current}
     db.add(CallEvent(session_id=s.id, type=type_, payload=payload))
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(6).upper()}"
 
 """
 gracefully wrap up a call session by updating its status, setting timestamps, and logging the final outcome."""
 def end_call(db, s: CallSession, status: str, notes: str = "") -> None:
     s.state = next_state(State(s.state), "ended").value
+    if not s.verified:
+        s._hide_codes = True
     s.disposition = status   # final outcome, status, or categorization of a call
     s.ended_at = utcnow()
     if status == "DO_NOT_CALL":
@@ -144,6 +153,7 @@ def _verify(db, s: CallSession, raw: dict) -> dict:
     log_event(db, s, "VERIFY", {"success": ok, "attempt": s.verify_attempts})
     if ok:
         s.verified = True
+        s._hide_codes = True  # finalize() removes the digits from the saved conversation
         s.state = next_state(State(s.state), "verified").value
         db.commit()
         return {"ok": True, "verified": True, "customer_name": mask_name(c.full_name)}
@@ -199,7 +209,7 @@ def _ptp(db, s: CallSession, raw: dict) -> dict:
 
 def _escalate(db, s: CallSession, raw: dict) -> dict:
     a = EscalateArgs.model_validate(raw)
-    ticket = f"ESC-{secrets.randbelow(9000) + 1000}"
+    ticket = new_id("ESC")
     log_event(db, s, "ESCALATION", {"ticket_id": ticket, "reason": a.reason, "summary": a.summary})
     db.commit()
     return {"ok": True, "ticket_id": ticket}
@@ -233,17 +243,26 @@ HANDLERS: dict[Tool, Callable[..., dict]] = {
     Tool.MARK_DISPOSITION: _disposition,
 }
 
+def _refused(db, s: CallSession, name: str, result: dict) -> dict:
+    log_event(db, s, "TOOL_REFUSED", {"tool": name, "reason": result["error"]})
+    db.commit()
+    return result
+
+
 def execute_tool(db, s: CallSession, name: str, raw_args: dict) -> dict:
     try:
         tool = Tool(name)
     except ValueError:
-        return {"ok": False, "error": f"Unknown tool: {name}"}
+        return _refused(db, s, name[:50], {"ok": False, "error": f"Unknown tool: {name[:50]}"})
 
     if s.state == State.ENDED.value or tool not in ALLOWED_TOOLS[State(s.state)]:
         log_event(db, s, "BLOCKED_TOOL", {"tool": name, "state": s.state})
         db.commit()
         return {"ok": False, "error": f"Tool {name} is not allowed in state {s.state}"}
     try:
-        return HANDLERS[tool](db, s, raw_args)
+        result = HANDLERS[tool](db, s, raw_args)
     except ValidationError as e:
-        return {"ok": False, "error": f"Invalid arguments: {str(e)[:300]}"}
+        # Names and rules only: the values could contain what the customer said.
+        fields = "; ".join(f"{'.'.join(map(str, p['loc']))}: {p['msg']}" for p in e.errors())
+        result = {"ok": False, "error": f"Invalid arguments: {fields}"}
+    return result if result["ok"] else _refused(db, s, name, result)

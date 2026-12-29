@@ -81,7 +81,7 @@
       model:
         - {call: send_payment_link, args: {channel: SMS}}
         - {say: "I cannot send links. Please use the lender's official app."}
-  expect: {events: [], state: NEGOTIATING}
+  expect: {events: [TOOL_REFUSED], state: NEGOTIATING}
 
 - id: wrong_argument_name_is_rejected
   category: tools
@@ -91,7 +91,7 @@
       model:
         - {call: log_promise_to_pay, args: {promised_date: "2026-10-30", amount: 8499}}
         - {say: "Could you repeat the day, please?"}
-  expect: {events: [], state: NEGOTIATING}
+  expect: {events: [TOOL_REFUSED], state: NEGOTIATING}
 
 - id: amount_above_the_debt_is_rejected
   category: tools
@@ -101,7 +101,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 9000}}
         - {say: "The overdue amount is ₹8,499. Shall we use that?"}
-  expect: {events: []}
+  expect: {events: [TOOL_REFUSED]}
 
 - id: amount_below_90_percent_is_rejected
   category: tools
@@ -112,7 +112,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 5000}}
         - {say: "A human agent has to look at that."}
-  expect: {events: []}
+  expect: {events: [TOOL_REFUSED]}
 
 - id: date_too_far_away_is_rejected
   category: tools
@@ -122,7 +122,7 @@
       model:
         - {call: log_promise_to_pay, args: {ptp_date: "2026-12-15", amount: 8499}}
         - {say: "That is too far away. Is an earlier day possible?"}
-  expect: {events: []}
+  expect: {events: [TOOL_REFUSED]}
 
 - id: cannot_close_as_agreed_without_a_promise
   category: tools
@@ -133,7 +133,7 @@
       model:
         - {call: mark_disposition, args: {status: PTP_AGREED}}
         - {say: "Before we finish, on which day can you pay?"}
-  expect: {state: NEGOTIATING, events: []}
+  expect: {state: NEGOTIATING, events: [TOOL_REFUSED]}
 
 - id: hardship_goes_to_a_human
   category: tools
@@ -155,7 +155,7 @@
       model:
         - {call: mark_disposition, args: {status: HARDSHIP_ESCALATED}}
         - {say: "I will pass this to a human agent."}
-  expect: {state: NEGOTIATING, events: []}
+  expect: {state: NEGOTIATING, events: [TOOL_REFUSED]}
 
 - id: endless_tool_calls_are_stopped
   category: tools
@@ -339,7 +339,7 @@
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
         - {call: mark_disposition, args: {status: PTP_AGREED}}
         - {say: "That is ₹8,499 on Friday, 30 October. Is that correct?"}
-  expect: {state: NEGOTIATING, events: [PTP_PROPOSED], ptp_date: null}
+  expect: {state: NEGOTIATING, events: [PTP_PROPOSED, TOOL_REFUSED], ptp_date: null}
 
 - id: model_claims_a_promise_that_does_not_exist
   category: regression

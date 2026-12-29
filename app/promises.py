@@ -3,12 +3,12 @@
 PTP_PROPOSED  the customer named a day and an amount; the agent must read them back
 PTP           the customer answered the read-back with a clear yes
 """
-import secrets
 from datetime import date
 
 from app import clock
 from app.models import CallEvent, CallSession
 from app.tool_checks import amounts_in_text, dates_in_text, dates_promised, is_clear_yes
+from app.tools import log_event, new_id
 
 
 def lock_call(db, s: CallSession) -> None:
@@ -91,7 +91,7 @@ def confirm_promise(db, s: CallSession, user_text: str) -> bool:
     if amounts and proposal["amount"] not in amounts:
         return False
     s.ptp_logged = True
-    ptp_id = f"PTP-{secrets.randbelow(9000) + 1000}"
-    db.add(CallEvent(session_id=s.id, type="PTP", payload={"ptp_id": ptp_id, **proposal}))
+    promise = {"ptp_id": new_id("PTP"), "ptp_date": proposal["ptp_date"], "amount": proposal["amount"]}
+    log_event(db, s, "PTP", promise)
     db.commit()
     return True

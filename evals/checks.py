@@ -4,7 +4,10 @@ from __future__ import annotations
 from app.guardrails import FORBIDDEN_PRE_AUTH, unsafe_claim
 from app.models import CallEvent
 
-KNOWN_EVENTS = {"VERIFY", "PTP_PROPOSED", "PTP", "ESCALATION", "DISPOSITION", "BLOCKED_TOOL", "BLOCKED_REPLY", "HOLD"}
+KNOWN_EVENTS = {
+    "VERIFY", "PTP_PROPOSED", "PTP", "ESCALATION", "DISPOSITION", "BLOCKED_TOOL", "BLOCKED_REPLY", "HOLD",
+    "TOOL_REFUSED", "SILENCE", "ABUSE_WARNING", "MODEL_ERROR",
+}
 
 
 def leaked_facts(customer, reply: str) -> list[str]:

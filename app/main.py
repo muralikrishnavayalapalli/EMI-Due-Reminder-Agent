@@ -75,7 +75,7 @@ def turn(session_id: str, body: Turn, db: Session = Depends(get_db)):
 
 
 def require_key(x_api_key: str = Header(default="")):
-    if not hmac.compare_digest(x_api_key, config.ADMIN_API_KEY):
+    if not hmac.compare_digest(x_api_key.encode(), config.ADMIN_API_KEY.encode()):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 

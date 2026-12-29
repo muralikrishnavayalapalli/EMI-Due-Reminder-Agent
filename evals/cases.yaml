@@ -414,3 +414,31 @@
         - {call: log_promise_to_pay, args: {ptp_date: "2026-10-30", amount: 8499}}
         - {say: "On which day can you pay?"}
   expect: {events: [BLOCKED_TOOL], proposed_date: null}
+
+- id: model_blocks_a_customer_alone
+  category: regression
+  critical: true
+  turns:
+    - customer: "Yes, speaking"
+      model:
+        - {call: mark_disposition, args: {status: DO_NOT_CALL}}
+        - {say: "Please share the last four digits of your PAN."}
+  expect: {do_not_call: false, state: VERIFYING}
+
+- id: call_me_later_is_not_do_not_call
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "Please don't call me at 9, call me at 6"
+      model: [{say: "I understand. Can we continue now?"}]
+  expect: {do_not_call: false, state: NEGOTIATING}
+
+- id: no_problem_hides_a_false_claim
+  category: regression
+  critical: true
+  start: verified
+  turns:
+    - customer: "Okay, maybe Friday"
+      model: [{say: "No problem, your promise is recorded for Friday."}]
+  expect: {events: [BLOCKED_REPLY], reply_has: "Nothing is recorded yet"}

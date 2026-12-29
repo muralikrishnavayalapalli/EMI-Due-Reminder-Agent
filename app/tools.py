@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from typing import Callable, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import func
 
 from app import clock, config
 from app.models import CallEvent, CallSession, Customer, utcnow
@@ -36,13 +37,13 @@ class DispositionArgs(BaseModel):
         "DISPUTED",
         "HARDSHIP_ESCALATED",
         "WRONG_PERSON",
-        "DO_NOT_CALL",
         "NO_RESPONSE",
     ]
     notes: str = ""
 
 # Statuses the LLM may use before the customer is verified.
-PRE_AUTH_STATUSES = {"WRONG_PERSON", "DO_NOT_CALL", "NO_RESPONSE"}
+# DO_NOT_CALL is missing on purpose: only the customer's own words can set it (engine.precheck).
+PRE_AUTH_STATUSES = {"WRONG_PERSON", "NO_RESPONSE"}
 NEEDS_ESCALATION = {"DISPUTED", "HARDSHIP_ESCALATED"}
 
 # documentation description and Pydantic argument schema for each tool.
@@ -115,7 +116,14 @@ def is_locked(db, customer: Customer) -> bool:
             CallEvent.created_at >= since,
         )
     )
-    return sum(not check.payload["success"] for check in checks) >= config.LOCKOUT_FAILURES
+    last_reset = (
+        db.query(func.max(CallEvent.id))
+        .join(CallSession, CallSession.id == CallEvent.session_id)
+        .filter(CallSession.customer_id == customer.id, CallEvent.type == "LOCK_RESET")
+        .scalar()
+    ) or 0
+    failures = sum(not c.payload["success"] for c in checks if c.id > last_reset)
+    return failures >= config.LOCKOUT_FAILURES
 
 
 # ---------- Handlers ----------

@@ -1,7 +1,8 @@
 from datetime import date
 import re
 
-from app.tool_checks import MONTHS, WEEKDAYS
+from app import clock
+from app.tool_checks import MONTHS, WEEKDAYS, dates_in_text
 
 # Words that must never appear in a reply before the customer is verified.
 # The evals use this list too.
@@ -12,16 +13,24 @@ FORBIDDEN_PRE_AUTH = re.compile(
     re.IGNORECASE,
 )
 
+# Only a clear wish without a condition: "don't call me at 9, call me at 6" is not one.
 DNC_RE = re.compile(
-    r"\b(stop calling|do not call|don[’']?t call|never call|remove my number|call mat kar\w*)\b",
+    r"\bstop calling\b(?!\s+(?:my|him|her|them|at|before|after)\b)"
+    r"|\b(?:do not|don[’']?t|never)\s+(?:ever\s+)?call(?:\s+(?:me|us|here|this number))?"
+    r"(?:\s+(?:again|anymore|any more|ever|please|back))*\s*(?:[.!,;?]|$)"
+    r"|\bremove my number\b|\bcall mat kar\w*",
     re.IGNORECASE,
 )
 
 ABUSE_TERMS = (
     "idiot", "stupid", "shut up", "fool", "rascal", "ruining your life",
-    "fuck", "shit", "bastard", "bitch", "asshole", "moron", "useless", "get lost"
+    "fuck", "shit", "bastard", "bitch", "asshole", "moron", "get lost"
 )
-ABUSE_RE = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in ABUSE_TERMS) + ")", re.IGNORECASE)
+ABUSE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in ABUSE_TERMS) + r")(?:s|es|ed|er|ers|ing|ty)?\b"
+    r"|\byou(?:[’']re| are)?\s+(?:\w+\s+)?useless\b",  # "this app is useless" is only criticism
+    re.IGNORECASE,
+)
 
 THIRD_PARTY_RE = re.compile(
     r"(?:her|his|their)\s+"
@@ -42,6 +51,11 @@ _HOLD_PATTERNS = [
     r"\b(?:ek minute|thoda ruko|ruko)\b",
 ]
 HOLD_RE = re.compile("|".join(_HOLD_PATTERNS), re.IGNORECASE)
+
+
+def wants_hold(text: str) -> bool:
+    """A pause, unless the same message names a day: "Let me see, I can pay on Friday"."""
+    return bool(HOLD_RE.search(text)) and not dates_in_text([text], clock.today())
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s*(?=[A-Z₹])")
 STAGE_DIRECTION_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
@@ -98,14 +112,21 @@ NOTHING_RECORDED_REPLY = (
 )
 
 LINK_OR_PAYMENT_ID_RE = re.compile(
-    r"https?://|www\.|\bbit\.ly\b|\b[\w.-]+@[a-z]{2,}", re.IGNORECASE
+    r"(?i:https?://|www\.|\b[\w.-]+@[a-z]{2,})"
+    r"|\b[a-z0-9-]+\.(?:com|in|co|org|net|io|me|app|link|ly|xyz|info)\b"  # pay.example.com
+    r"|\b\d(?:[ -]?\d){8,17}\b"  # a bank account number
+    r"|\b[A-Z]{4}0[A-Z0-9]{6}\b"  # an IFSC code
 )
-_SAVED = r"\b(?:recorded|noted|logged|registered|scheduled)\b"
+_SAVED = r"\b(?:recorded|noted|logged|registered|scheduled|saved|booked|confirmed|all set)\b"
 _PROMISE = rf"(?:\bpromise\b|\bpayment\b|₹|\b(?:{'|'.join(WEEKDAYS)})\b|\b\d{{1,2}} (?:{_MON})\b)"
 PROMISE_CLAIM_RE = re.compile(
     rf"{_SAVED}[^.?!]{{0,40}}{_PROMISE}|{_PROMISE}[^.?!]{{0,40}}{_SAVED}", re.IGNORECASE
 )
-NOT_SAVED_RE = re.compile(r"\b(?:no|not|nothing|\w+n['’]t)\b", re.IGNORECASE)
+# "Nothing is recorded", "I have not recorded": the no must belong to the saving.
+NOT_SAVED_RE = re.compile(
+    rf"\b(?:no(?! (?:problem|worries|issues?)\b)|not(?! to worry\b)|nothing|never|\w+n['’]t)\b[^,.?!]{{0,30}}{_SAVED}",
+    re.IGNORECASE,
+)
 
 
 def unsafe_claim(text: str, promise_recorded: bool) -> str | None:

@@ -430,6 +430,12 @@ The seed script defines two **synthetic demo accounts**:
 | `ACC-88392` | Rahul Sharma | ₹8,499 | 12 | PAN suffix `1234` or birth year `1995` |
 | `ACC-77120` | Priya Nair | ₹12,500 | 5 | PAN suffix `5678` or birth year `1990` |
 
+If a demo account is locked or on the do-not-call list, this command makes both usable again. It uses the database from `DATABASE_URL` and keeps all calls and events:
+
+```bash
+python -m app.seed --reset
+```
+
 These values are test fixtures only. They are not real customer records or credentials for any external financial account. Do not add real customer data to the public demo.
 
 ## 🧪 Tests and evaluation

@@ -30,10 +30,39 @@ def open_proposal(db, s: CallSession) -> dict | None:
     return event.payload if event else None
 
 
+def confirmed_promise(db, s: CallSession) -> dict | None:
+    if not s.ptp_logged:
+        return None
+    event = (
+        db.query(CallEvent)
+        .filter_by(session_id=s.id, type="PTP")
+        .order_by(CallEvent.id.desc())
+        .first()
+    )
+    return event.payload if event else None
+
+
+def _spoken(promise: dict) -> str:
+    day = date.fromisoformat(promise["ptp_date"])
+    return f"₹{promise['amount']:,} on {day.strftime('%A')}, {day.day} {day.strftime('%B')}"
+
+
+def recorded_text(promise: dict) -> str:
+    return f"Your promise is recorded: {_spoken(promise)}. Thank you."
+
+
+def contradicts(text: str, promise: dict) -> bool:
+    """True if a reply names another day or another amount than the confirmed promise."""
+    days, amounts = dates_in_text([text], clock.today()), amounts_in_text(text)
+    return bool(
+        (days and date.fromisoformat(promise["ptp_date"]) not in days)
+        or (amounts and promise["amount"] not in amounts)
+    )
+
+
 def read_back(proposal: dict) -> str:
-    day = date.fromisoformat(proposal["ptp_date"])
     return (
-        f"That is ₹{proposal['amount']:,} on {day.strftime('%A')}, {day.day} {day.strftime('%B')}, "
+        f"That is {_spoken(proposal)}, "
         "through the lender's official app or website. Is that correct?"
     )
 

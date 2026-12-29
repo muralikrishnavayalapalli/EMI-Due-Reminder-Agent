@@ -5,14 +5,18 @@ from groq import GroqError
 from sqlalchemy.orm import Session
 from app import clock, config
 from app.guardrails import (
-    DNC_RE, HOLD_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
+    DNC_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
     clean_reply, fix_weekdays, is_abusive, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
+    wants_hold,
 )
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
-from app.promises import confirm_promise, lock_call, open_proposal, read_back, reads_back
+from app.promises import (
+    confirm_promise, confirmed_promise, contradicts, lock_call, open_proposal, read_back, reads_back,
+    recorded_text,
+)
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
 
@@ -76,7 +80,7 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
         end_call(db, s, "WRONG_PERSON", "Someone other than the customer answered.")
         return SAFE_GOODBYE
 
-    if HOLD_RE.search(text):
+    if wants_hold(text):
         holds = db.query(CallEvent).filter_by(session_id=s.id, type="HOLD").count()
         if holds < config.MAX_HOLDS:
             log_event(db, s, "HOLD", {"seconds": config.HOLD_SECONDS, "n": holds + 1})
@@ -96,6 +100,9 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
         response = llm(messages, schemas_for_state(State(s.state)))
     except GroqError as exc:
         logger.warning("LLM call failed: %r", exc)
+        return FALLBACK_REPLY, messages
+    if not response.choices:
+        logger.warning("LLM returned no answer")
         return FALLBACK_REPLY, messages
     msg = response.choices[0].message
     if getattr(response.choices[0], "finish_reason", None) == "length":
@@ -120,6 +127,8 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
         try:
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
+            args = {}
+        if not isinstance(args, dict):  # valid JSON, but not an object: [] or null
             args = {}
         lock_call(db, s)
         problem = check_tool_request(
@@ -166,6 +175,10 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
             reply = NO_LINKS_REPLY
         else:
             reply = CLOSING_REPLY if s.state == State.ENDED.value else NOTHING_RECORDED_REPLY
+    promise = confirmed_promise(db, s)
+    if promise and contradicts(reply, promise):
+        log_event(db, s, "BLOCKED_REPLY", {"reason": "wrong day or amount"})
+        reply = recorded_text(promise)
     if not s.verified:
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:

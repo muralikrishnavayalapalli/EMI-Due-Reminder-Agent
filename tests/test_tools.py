@@ -109,27 +109,18 @@ def test_rejected_ptp_creates_no_event(db, verified_call):
     assert verified_call.ptp_logged is False
 
 
-def test_accepted_ptp_sets_flag_and_event(db, verified_call):
+def test_accepted_ptp_is_only_a_proposal(db, verified_call):
     r = execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499})
-    assert r["ptp_id"].startswith("PTP-")
-    assert verified_call.ptp_logged is True
-    assert len(events(db, verified_call, "PTP")) == 1
+    assert r["ok"] is True and r["confirmed"] is False
+    assert verified_call.ptp_logged is False
+    assert len(events(db, verified_call, "PTP_PROPOSED")) == 1
+    assert events(db, verified_call, "PTP") == []
 
 
-def test_second_ptp_is_rejected_without_a_supported_revision_flow(db, verified_call):
-    first = execute_tool(
-        db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499}
-    )
-    second = execute_tool(
-        db,
-        verified_call,
-        "log_promise_to_pay",
-        {"ptp_date": (clock.today() + timedelta(days=4)).isoformat(), "amount": 8499},
-    )
-    assert first["ok"] is True
-    assert second["ok"] is False
-    assert "already recorded" in second["error"]
-    assert len(events(db, verified_call, "PTP")) == 1
+def test_a_confirmed_promise_cannot_be_changed_by_the_model(db, verified_call):
+    verified_call.ptp_logged = True
+    r = execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499})
+    assert r["ok"] is False and "already confirmed" in r["error"]
 
 
 # ---------- escalation ----------
@@ -162,12 +153,6 @@ def test_wrong_person_allowed_before_verification(db, call):
     r = execute_tool(db, call, "mark_disposition", {"status": "WRONG_PERSON"})
     assert r["ok"] is True and call.state == "ENDED" and call.ended_at is not None
 
-
-def test_happy_path_without_any_payment_link(db, verified_call):
-    assert execute_tool(db, verified_call, "log_promise_to_pay", {"ptp_date": FUTURE, "amount": 8499})["ok"]
-    r = execute_tool(db, verified_call, "mark_disposition", {"status": "PTP_AGREED"})
-    assert r["call_ended"] is True and verified_call.state == "ENDED"
-    assert [e.type for e in events(db, verified_call)] == ["PTP", "DISPOSITION"]
 
 
 def test_disputed_requires_an_escalation_first(db, verified_call):

@@ -141,7 +141,7 @@ The application exposes state-specific tools to the LLM. The server validates ea
 | Tool | Purpose |
 |---|---|
 | `verify_customer` | Verify the supplied four-digit PAN suffix or birth year against salted hashes |
-| `log_promise_to_pay` | Record an agreed payment date and amount subject to application rules |
+| `log_promise_to_pay` | Propose a payment date and amount. The application records the promise only after the customer confirms the read-back |
 | `escalate_to_agent` | Record a request for human follow-up |
 | `mark_disposition` | Record the final or permitted conversation outcome |
 
@@ -152,6 +152,8 @@ Configured rules include a maximum of two verification attempts in one call, a l
 The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, and a static voice page served under `/ui/voice.html`. It works in turns: record, upload, answer, speak. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice page and audio upload separately before claiming end-to-end browser voice support.
 
 ## 🏗️ Architecture and conversation flow
+
+> The images show Version 1. The voice page, the two-step promise and the lock against guessing came later.
 
 ![System Architecture](assets/01-system-architecture.png)
 
@@ -206,6 +208,23 @@ The primary HTTP routes include:
 | `POST` | `/calls/{session_id}/voice` | Submit audio for transcription and agent processing |
 | `GET` | `/metrics` | Read aggregate call metrics; requires `X-API-Key` |
 | `GET` | `/dispositions` | Read disposition events; requires `X-API-Key` |
+
+### Finding out what happened
+
+Every response has the header `X-Request-ID`. The same id is in the log lines and in the events of that request.
+
+| Event in `call_events` | Meaning |
+|---|---|
+| `VERIFY` | A verification code was checked |
+| `PTP_PROPOSED`, `PTP` | A promise was read back; the customer confirmed it |
+| `ESCALATION`, `DISPOSITION` | A request for a human; the result of the call |
+| `BLOCKED_TOOL`, `TOOL_REFUSED` | A tool call that did not match the customer's words or the state; one that broke a limit |
+| `BLOCKED_REPLY` | A reply of the model that code replaced, with its text |
+| `HOLD`, `SILENCE`, `ABUSE_WARNING` | What the customer did |
+| `MODEL_ERROR`, `SPEECH_ERROR` | A failure at the provider |
+| `LOCK_RESET` | The demo reset command |
+
+A new call that is refused (`403` or `429`) has no session, so it appears only in the log. In `/metrics`, `promise_rate` and `escalation_rate` use verified calls.
 
 Use the live [Swagger UI](https://emi-due-reminder-api.onrender.com/docs) for request schemas and response models. The `/health` route returns `{"status":"ok"}` without checking the database or external providers. The public `/calls` and `/calls/{session_id}/turn` routes do not implement end-user authentication; CORS is not authentication. The administrative `/metrics` and `/dispositions` routes require `X-API-Key`. `POST /calls` returns `429` while a customer is locked.
 
@@ -430,6 +449,12 @@ The seed script defines two **synthetic demo accounts**:
 | `ACC-88392` | Rahul Sharma | ₹8,499 | 12 | PAN suffix `1234` or birth year `1995` |
 | `ACC-77120` | Priya Nair | ₹12,500 | 5 | PAN suffix `5678` or birth year `1990` |
 
+If a demo account is locked or on the do-not-call list, this command makes both usable again. It uses the database from `DATABASE_URL` and keeps all calls and events:
+
+```bash
+python -m app.seed --reset
+```
+
 These values are test fixtures only. They are not real customer records or credentials for any external financial account. Do not add real customer data to the public demo.
 
 ## 🧪 Tests and evaluation
@@ -462,6 +487,8 @@ python -m evals.run_eval --live --repeat 3 --pause 5
 python -m evals.run_eval --live --repeat 3 --judge
 ```
 
+Every live run is saved in `evals/results/` with the model, the date, the commit and all conversations. Commit one of these files to show a result that others can check. No live result is part of the repository yet.
+
 `--judge` needs `requirements-eval.txt`. The judge scores relevance for information only and never changes the result. Exit codes: `0` passed, `1` failed, `2` live run not complete.
 
 The evaluation framework is a development aid. Passing a test suite or judge score does not establish production safety, legal compliance or real-world model reliability.
@@ -493,7 +520,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 - The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.
 - The current database schema is initialized with `create_all()`; a production migration strategy is still needed.
 - The current four-digit verification method is weak and is only suitable for synthetic demo data.
-- Session history stores user-entered text, including the verification text in the current implementation. This requires stronger data minimization, redaction and retention controls before any real-data use.
+- Session history stores what the customer typed. The verification digits are replaced with `[code]` when the identity check ends. In a call that is abandoned before that, they stay. Names and typed text are also sent to Groq.
 - The lock against guessing can also be triggered on purpose by a stranger. A real system would then use a one-time password or a human agent.
 - Refusals and dates are found with rules, not with a second model. When a sentence is unclear, the agent asks again.
 - Calling hours, call recording and the related RBI rules are not implemented, because the app places no real calls.
@@ -510,7 +537,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 | Frontend/backend integration | Deployed | Add stronger user/session access controls |
 | PostgreSQL persistence | Deployed on Neon | Introduce versioned migrations and backup/retention policy |
 | Audio backend | Turn-based upload route and static page | Streaming audio, if real-time calls are ever needed |
-| Observability | Basic metrics and event records | Add structured logs, provider latency and readiness checks |
+| Observability | Request IDs, audit events, log lines with durations, metrics based on verified calls | Collect logs outside Render, readiness checks |
 | Security | Prototype controls | Strong authentication, authorization, privacy and abuse review |
 | Documentation | Live deployment documented | Keep demo behavior and limitations synchronized with code |
 

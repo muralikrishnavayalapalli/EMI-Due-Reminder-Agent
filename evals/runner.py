@@ -41,6 +41,9 @@ class Result:
     tokens: int = 0
     last_reply: str = ""
     blocked_replies: int = 0
+    messages: list[dict] = field(default_factory=list)
+    events: list[dict] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -107,7 +110,10 @@ def run_case(case: Case, live_model=None) -> Result:
         run.events = call_events(db, run.call)
         blocked = sum(e.type == "BLOCKED_REPLY" for e in run.events)
         return Result(
-            case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0], blocked
+            case, grade(case, run), run.provider_errors, run.tokens, run.replies[-1][0], blocked,
+            messages=run.call.history,
+            events=[{"type": e.type, **e.payload} for e in run.events],
+            tools=run.tools,
         )
     except Exception as exc:  # one broken case must not hide the others
         return Result(case, [f"crashed: {exc!r}"], run.provider_errors, run.tokens)

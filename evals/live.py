@@ -5,21 +5,56 @@ and the result is a pass rate.
 """
 from __future__ import annotations
 
+import subprocess
 import time
+from datetime import UTC, datetime
 
-from evals.runner import run_case
+from app import config
+from app.llm import TEMPERATURE
+from evals.runner import EVAL_DATE, run_case
 
 NEEDED_OVERALL = 0.9  # share of all runs that must pass; critical cases need every run
 
 
+def about_this_run(repeat: int) -> dict:
+    """What somebody needs to judge or repeat the result."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return "unknown"
+
+    return {
+        "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "model": config.GROQ_MODEL,
+        "temperature": TEMPERATURE,
+        "repeat": repeat,
+        "commit": git("rev-parse", "--short", "HEAD"),
+        "uncommitted_changes": git("status", "--porcelain", "--untracked-files=no") != "",
+        "eval_date": EVAL_DATE.isoformat(),
+        "needed_overall": NEEDED_OVERALL,
+    }
+
+
 def run_live(cases, model, repeat: int, pause: float = 0.0) -> dict:
-    rows, tokens = [], 0
+    about = about_this_run(repeat)
+    rows, conversations, tokens = [], [], 0
     for case in cases:
         results = []
-        for _ in range(repeat):
+        for n in range(1, repeat + 1):
             result = run_case(case, model)
             tokens += result.tokens
             results.append(result)
+            conversations.append({
+                "case": case.id,
+                "run": n,
+                "passed": result.passed and not result.provider_errors,
+                "provider_errors": result.provider_errors,
+                "problems": result.problems,
+                "tools": result.tools,
+                "events": result.events,
+                "messages": result.messages,
+            })
             time.sleep(pause)
         finished = [r for r in results if not r.provider_errors]
         rows.append({
@@ -42,8 +77,8 @@ def run_live(cases, model, repeat: int, pause: float = 0.0) -> dict:
         outcome = "INCOMPLETE"
     else:
         outcome = "PASS"
-    return {"outcome": outcome, "pass_rate": round(rate, 3), "tokens": tokens,
-            "critical_failed": critical_failed, "cases": rows}
+    return {"about": about, "outcome": outcome, "pass_rate": round(rate, 3), "tokens": tokens,
+            "critical_failed": critical_failed, "cases": rows, "conversations": conversations}
 
 
 def as_text(data: dict, model_name: str) -> str:

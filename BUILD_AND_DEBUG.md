@@ -1,5 +1,7 @@
 # EMI Due Reminder Agent: Build and Debug Guide (Do the Project)
 
+> **This document describes Version 1 and is kept as history.** Version 1 was text only. Since then, the project has gained a voice page, a two-step promise (`PTP_PROPOSED`, then `PTP`), a lock against guessing, request IDs and an eval pipeline. Trust the code and `README.md`.
+
 **Purpose of this file:** the practical companion to `CONCEPTS.md`. Use it **while coding, testing, debugging and reviewing**: build order with checkpoints, reference tables, tests, debugging tools, known glitches, patches, change checklists, exercises, and review questions. Agent persona: Maya Guard.
 
 **Companion file:** `CONCEPTS.md` explains the *why*: terms, state machine, tool calling, schema, data flow. When a word here is unfamiliar, look it up there (section 4).

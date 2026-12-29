@@ -1,17 +1,23 @@
-import logging
 import json
+import logging
+import re
 from dataclasses import dataclass
 from groq import GroqError
 from sqlalchemy.orm import Session
 from app import clock, config
 from app.guardrails import (
-    DNC_RE, HOLD_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
-    clean_reply, fix_weekdays, is_abusive, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
+    DNC_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
+    clean_reply, fix_weekdays, is_abusive, leaks_debt_info, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
+    wants_hold,
 )
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
+from app.promises import (
+    confirm_promise, confirmed_promise, contradicts, lock_call, open_proposal, read_back, reads_back,
+    recorded_text,
+)
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
 
@@ -53,6 +59,7 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
 
     if not text:
         s.silence_count += 1
+        log_event(db, s, "SILENCE", {"n": s.silence_count})
         if s.silence_count >= 2:
             end_call(db, s, "NO_RESPONSE", "No response after re-prompt")
             return "I'm not able to hear you, so I'll end the call for now. Thank you, and take care."
@@ -65,6 +72,7 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
         return "Understood. We won't call you again. Thank you for your time, and take care."
     if is_abusive(text):
         s.warnings_given += 1
+        log_event(db, s, "ABUSE_WARNING", {"n": s.warnings_given})
         if s.warnings_given >= 2:
             end_call(db, s, "TERMINATED_ABUSE", "Ended after repeated abusive language")
             return "I'm ending this call now. Thank you for your time."
@@ -75,7 +83,7 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
         end_call(db, s, "WRONG_PERSON", "Someone other than the customer answered.")
         return SAFE_GOODBYE
 
-    if HOLD_RE.search(text):
+    if wants_hold(text):
         holds = db.query(CallEvent).filter_by(session_id=s.id, type="HOLD").count()
         if holds < config.MAX_HOLDS:
             log_event(db, s, "HOLD", {"seconds": config.HOLD_SECONDS, "n": holds + 1})
@@ -90,19 +98,27 @@ def build_messages(s: CallSession, user_text: str) -> list[dict]:
     system = {"role": "system", "content": build_system_prompt(s)}
     return [system] + list(s.history)[-20:] + [{"role": "user", "content": user_text}]
 
+def model_error(db: Session, s: CallSession, error: str, status: int | None = None) -> None:
+    logger.warning("LLM call failed: call=%s error=%s status=%s", s.id, error, status)
+    log_event(db, s, "MODEL_ERROR", {"error": error, "status": status})
+
 def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     try:
         response = llm(messages, schemas_for_state(State(s.state)))
     except GroqError as exc:
-        logger.warning("LLM call failed: %r", exc)
+        # The error text can contain parts of the conversation, so only its kind is kept.
+        model_error(db, s, type(exc).__name__, getattr(exc, "status_code", None))
+        return FALLBACK_REPLY, messages
+    if not response.choices:
+        model_error(db, s, "no answer")
         return FALLBACK_REPLY, messages
     msg = response.choices[0].message
     if getattr(response.choices[0], "finish_reason", None) == "length":
-        logger.warning("LLM reply was cut off by max_tokens")
+        logger.warning("LLM reply was cut off by max_tokens: call=%s", s.id)
     if not msg.tool_calls:
         text = (msg.content or "").strip()
         if not text:
-            logger.warning("LLM returned an empty reply")
+            model_error(db, s, "empty reply")
         return text, messages
 
     messages = messages + [{
@@ -120,7 +136,12 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             args = json.loads(tc.function.arguments or "{}")
         except json.JSONDecodeError:
             args = {}
-        problem = check_tool_request(tc.function.name, args, messages, clock.today())
+        if not isinstance(args, dict):  # valid JSON, but not an object: [] or null
+            args = {}
+        lock_call(db, s)
+        problem = check_tool_request(
+            tc.function.name, args, messages, clock.today(), s.customer.overdue_amount
+        )
         if problem:
             log_event(db, s, "BLOCKED_TOOL", {
                 "tool": tc.function.name, "state": s.state, "reason": problem,
@@ -140,6 +161,7 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     return None, messages
 
 def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> TurnResult:
+    lock_call(db, s)
     hold_seconds = getattr(s, "_hold_seconds", 0)
     s._hold_seconds = 0
 
@@ -147,20 +169,43 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
     reply = clean_reply(reply)
     reply = tidy_reply(reply)
     reply = fix_weekdays(reply, clock.today())
-    if problem := unsafe_claim(reply, promise_recorded=s.ptp_logged):
-        log_event(db, s, "BLOCKED_REPLY", {"reason": problem})
+    problem = unsafe_claim(reply, promise_recorded=s.ptp_logged)
+    if problem:
+        log_event(db, s, "BLOCKED_REPLY", {"reason": problem, "text": reply[:200]})
+    proposal = open_proposal(db, s) if s.state == State.NEGOTIATING.value else None
+    just_proposed, s._just_proposed = getattr(s, "_just_proposed", False), False
+    if proposal and just_proposed and (problem or not reads_back(reply, proposal)):
+        reply = read_back(proposal)  # the customer must hear exactly what will be saved
+    elif proposal and problem == "false promise claim":
+        reply = read_back(proposal)
+    elif problem:
         if problem == "link or payment id":
             reply = NO_LINKS_REPLY
         else:
             reply = CLOSING_REPLY if s.state == State.ENDED.value else NOTHING_RECORDED_REPLY
-    if not s.verified:
+    promise = confirmed_promise(db, s)
+    if promise and contradicts(reply, promise):
+        log_event(db, s, "BLOCKED_REPLY", {"reason": "wrong day or amount", "text": reply[:200]})
+        reply = recorded_text(promise)
+    if not s.verified and leaks_debt_info(reply):
+        log_event(db, s, "BLOCKED_REPLY", {
+            "reason": "debt information", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
+        })
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
-    s.history = (list(s.history) + [
+    history = list(s.history) + [
         {"role": "user", "content": user_text.strip() or "(silence)"},
         {"role": "assistant", "content": reply},
-    ])[-40:]
+    ]
+    if getattr(s, "_hide_codes", False):
+        # The identity check is over. Nothing needs the digits any more.
+        s._hide_codes = False
+        history = [
+            {**m, "content": re.sub(r"\d{4,}", "[code]", m["content"])} if m["role"] == "user" else m
+            for m in history
+        ]
+    s.history = history[-40:]
     db.commit()
     return TurnResult(
         reply=reply,
@@ -173,8 +218,10 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
     user_text = (user_text or "").strip()
+    lock_call(db, s)
     reply = precheck(db, s, user_text)
     if reply is None:
+        confirm_promise(db, s, user_text)
         messages = build_messages(s, user_text)
         for _ in range(config.MAX_TOOL_ROUNDS):
             reply, messages = llm_round(db, s, messages, llm)

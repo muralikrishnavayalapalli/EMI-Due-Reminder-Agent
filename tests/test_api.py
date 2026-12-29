@@ -45,7 +45,7 @@ def test_dnc_flow_metrics_and_blocking(client):
     m = client.get("/metrics", headers=KEY).json()
     assert m["total_calls"] == 1
     assert m["by_disposition"] == {"DO_NOT_CALL": 1}
-    assert m["ptp_rate"] == 0.0 and m["containment_rate"] == 1.0
+    assert m["promise_rate"] == 0.0 and m["verified_calls"] == 0
 
     d = client.get("/dispositions", headers=KEY).json()
     assert len(d) == 1 and d[0]["status"] == "DO_NOT_CALL"

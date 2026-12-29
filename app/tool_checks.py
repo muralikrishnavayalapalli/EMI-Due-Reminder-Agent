@@ -24,13 +24,18 @@ DAY_MONTH_RE = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTHS
 MONTH_DAY_RE = re.compile(rf"\b({_MONTHS})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b")
 ORDINAL_RE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b")
 WEEKDAY_RE = re.compile(rf"\b(next\s+)?({_WEEKDAYS})\b")
+WEEKDAY_BEFORE_DATE_RE = re.compile(
+    rf"\b(?:next\s+)?(?:{_WEEKDAYS}),?\s+(?:the\s+)?"
+    rf"(?=\d{{1,2}}(?:st|nd|rd|th)\b|\d{{1,2}}\s+(?:of\s+)?(?:{_MONTHS})\b|(?:{_MONTHS})\.?\s+\d)"
+)
 TOMORROW_RE = re.compile(r"\b(tomorrow|kal)\b")
 TODAY_RE = re.compile(r"\b(today|tonight|aaj)\b")
 
 # A clear "yes" to a date the agent proposed ...
 AFFIRM_RE = re.compile(
     r"^\W*(yes|yeah|yep|yup|okay|ok|sure|fine|correct|right|agreed|done|haan|han|"
-    r"theek hai|thik hai|that works|works for me|sounds good)\b"
+    r"theek hai|thik hai|sahi|ji|bilkul|exactly|perfect|confirmed|"
+    r"that(?:'s| is) (?:right|correct|fine)|that works|works for me|sounds good)\b"
 )
 # ... unless it comes with doubt or a question.
 UNSURE_RE = re.compile(
@@ -45,7 +50,7 @@ HARMLESS_NO_RE = re.compile(
 REFUSE_RE = re.compile(r"\b(not|never|cannot|unable|nahi|nahin|\w+n't|cant|wont|dont)\b")
 CLAUSE_RE = re.compile(r"[,.;!?\n]+|\b(?:but|however|instead|lekin|magar)\b")
 # After a refusal, a new date counts only next to one of these words.
-WILLING_RE = re.compile(r"\b(will|can|could|pay|ok|okay|fine|good|works|yes|sure|possible|do)\b")
+WILLING_RE = re.compile(r"\b(only|will|can|could|pay|ok|okay|fine|good|works|yes|sure|possible|do)\b")
 DOUBT_RE = re.compile(
     r"\b(might|maybe|may be|perhaps|probably|possibly|hopefully|shayad|i think|i guess|"
     r"i'll try|not sure|don't know|if|can i|could i|should i)\b|\?"
@@ -56,6 +61,27 @@ TAKES_BACK_RE = re.compile(
     r"(?!\s+(?:the\s+)?(?:full|whole|entire|all)\b)"
     r"|^\W*(?:no|nope|nahi|nahin)\W*$"
 )
+# A date counts next to one of these words ("I will pay on Friday") ...
+PAY_RE = re.compile(
+    r"\b(pay|paying|payment|be paid|clear|settle|deposit|transfer|send|"
+    r"karunga|karungi|dunga|dungi|bhar)\b"
+)
+# ... or as a short answer ("Friday works for me"), but not in "My salary comes on Friday".
+SHORT_ANSWER_WORDS = set(
+    "on by at in the this coming next a an is it that then will i we can could do be for me us my "
+    "fine good great best ok okay works work sure yes yeah yep please just only around before of and "
+    "or to so let let's lets make sir madam ji haan theek hai sahi possible morning afternoon evening "
+    "night full whole entire amount pura poora rs rupees definitely tak ko".split()
+)
+PAST_RE = re.compile(r"\b(already|yesterday|(?:i|we|have|had|has|i've)\s+paid)\b")
+
+_AMOUNT_RE = re.compile(
+    r"(?<![\d.])(\d{1,3})\s*(?:k|thousand|hazaa?r)\b(?:\s+(?:and\s+)?(\d{3})\b)?|(?<![\d.])(\d{3,6})(?![\d])"
+)
+FULL_AMOUNT_RE = re.compile(r"\b(full|whole|entire|complete|total|pura|poora)\b")
+SPOKEN_AMOUNT_RE = re.compile(r"\b(hundred|thousand|lakh|hazaa?r)\b")
+# Four digits after one of these words are a verification code, not money.
+CODE_RE = re.compile(r"\b(pan|code|digits?|born|birth|verify|verification)\b", re.IGNORECASE)
 
 
 def customer_texts(messages: list[dict]) -> list[str]:
@@ -98,6 +124,7 @@ def dates_in_text(texts: list[str], today: date) -> set[date]:
             except ValueError:
                 pass
         t = ISO_RE.sub(" ", t)
+        t = WEEKDAY_BEFORE_DATE_RE.sub("", t)  # in "Friday, 8 January" only the 8th counts
 
         for m in IN_DAYS_RE.finditer(t):
             found.add(today + timedelta(days=int(m[1])))
@@ -151,14 +178,78 @@ def dates_promised(text: str, today: date) -> set[date]:
     text = _plain(text)
     if DOUBT_RE.search(text):
         return set()
-    found: set[date] = set()
+    offered: list[tuple[str, set[date]]] = []
     refused = False
     for clause in CLAUSE_RE.split(text):
         if REFUSE_RE.search(clause):
             refused = True
-        elif not refused or WILLING_RE.search(clause):
-            found |= dates_in_text([clause], today)
+        elif (not refused or WILLING_RE.search(clause)) and not PAST_RE.search(clause):
+            offered.append((clause, dates_in_text([clause], today)))
+    with_pay_word = [days for clause, days in offered if days and PAY_RE.search(clause)]
+    if with_pay_word:
+        return set().union(*with_pay_word)
+    if PAY_RE.search(text):  # "My salary comes on Friday, I will pay then"
+        return set().union(*(days for _, days in offered))
+    return set().union(*(days for clause, days in offered if _is_short_answer(clause)))
+
+
+def _without_dates(text: str) -> str:
+    text = re.sub(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTHS})\b(?:,?\s*20\d\d)?", " ", text)
+    text = re.sub(rf"\b(?:{_MONTHS})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s*20\d\d)?", " ", text)
+    text = text.replace("day after tomorrow", " ").replace("parso", " ")
+    for pattern in (ISO_RE, IN_DAYS_RE, ORDINAL_RE, WEEKDAY_RE, TOMORROW_RE, TODAY_RE):
+        text = pattern.sub(" ", text)
+    return text
+
+
+def _is_short_answer(clause: str) -> bool:
+    return set(re.findall(r"[a-z']+", _without_dates(clause))) <= SHORT_ANSWER_WORDS
+
+
+def amounts_in_text(text: str) -> set[int]:
+    """Amounts in rupees that are written with digits. Dates and refused parts are left out."""
+    text = re.sub(r"(?<=\d),(?=\d)", "", _plain(text))  # 8,499 -> 8499
+    found: set[int] = set()
+    for clause in CLAUSE_RE.split(_without_dates(text)):
+        if not REFUSE_RE.search(clause):
+            for thousands, rest, plain in _AMOUNT_RE.findall(clause):
+                found.add(int(thousands) * 1000 + int(rest or 0) if thousands else int(plain))
     return found
+
+
+def amounts_customer_agreed_to(messages: list[dict], overdue: int) -> set[int] | None:
+    """The newest amount the customer named or accepted. Nothing named = the full overdue amount.
+
+    None means: an amount was spoken in words that these rules cannot read. The read-back
+    and the customer's yes must then be enough.
+    """
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].get("role") != "user":
+            continue
+        said = messages[i].get("content") or ""
+        asked = next(
+            (m.get("content") or "" for m in reversed(messages[:i]) if m.get("role") == "assistant"), ""
+        )
+        if CODE_RE.search(said) or CODE_RE.search(asked) or "?" in said:
+            continue
+        plain = _plain(said)
+        if amounts := amounts_in_text(said):
+            return amounts
+        if SPOKEN_AMOUNT_RE.search(plain):
+            return None
+        full = [c for c in CLAUSE_RE.split(plain) if FULL_AMOUNT_RE.search(c)]
+        if full:
+            return set() if all(REFUSE_RE.search(c) for c in full) else {overdue}
+        if is_clear_yes(said) and (proposed := amounts_in_text(asked)):
+            return proposed
+    return {overdue}
+
+
+def is_clear_yes(text: str) -> bool:
+    reply = text.strip().lower().replace("\u2019", "'")
+    return bool(
+        AFFIRM_RE.match(reply) and not UNSURE_RE.search(reply) and not REFUSE_RE.search(_plain(reply))
+    )
 
 
 def takes_back(text: str) -> bool:
@@ -174,8 +265,7 @@ def dates_customer_accepted(messages: list[dict], today: date) -> set[date]:
     last_user = _last_user_index(messages)
     if last_user <= 0:
         return set()
-    reply = (messages[last_user].get("content") or "").strip().lower()
-    if not AFFIRM_RE.match(reply) or UNSURE_RE.search(reply) or REFUSE_RE.search(_plain(reply)):
+    if not is_clear_yes(messages[last_user].get("content") or ""):
         return set()
     for m in reversed(messages[:last_user]):
         if m.get("role") == "assistant":
@@ -220,6 +310,20 @@ def check_ptp_date(args: dict, messages: list[dict], today: date) -> str | None:
         )
     return None
 
+def check_amount(args: dict, messages: list[dict], overdue: int) -> str | None:
+    agreed = amounts_customer_agreed_to(messages, overdue)
+    if agreed is None:
+        return None
+    if not agreed:
+        return "The customer refused the full amount. Ask how much they will pay."
+    if args.get("amount") is None or str(args["amount"]) in {str(a) for a in agreed}:
+        return None  # a missing amount is reported by Pydantic, not here
+    options = ", ".join(str(a) for a in sorted(agreed))
+    return (
+        f"The amount does not match what the customer said. The customer's words match: {options}. "
+        "Use this amount, or ask the customer again."
+    )
+
 def check_verification_code(args: dict, messages: list[dict]) -> str | None:
     code = str(args.get("verification_code", "")).strip()
     if not code:
@@ -232,15 +336,6 @@ def check_verification_code(args: dict, messages: list[dict]) -> str | None:
         "of their PAN or their birth year. Never guess, and never cut digits from a longer number."
     )
 
-def ptp_logged_this_turn(messages: list[dict]) -> bool:
-    """True if a promise was logged AFTER the customer's latest message."""
-    last_user = _last_user_index(messages)
-    return any(
-        m.get("role") == "tool" and '"ptp_id"' in (m.get("content") or "")
-        for m in messages[last_user + 1:]
-    )
-
-
 def code_checked_this_turn(messages: list[dict]) -> bool:
     """One customer message may use one attempt, even if the model repeats the call."""
     last_user = _last_user_index(messages)
@@ -250,20 +345,13 @@ def code_checked_this_turn(messages: list[dict]) -> bool:
     )
 
 
-def check_tool_request(name: str, args: dict, messages: list[dict], today: date) -> str | None:
+def check_tool_request(
+    name: str, args: dict, messages: list[dict], today: date, overdue: int
+) -> str | None:
     if name == "verify_customer":
         if code_checked_this_turn(messages):
             return "This code was already checked. Ask the customer to repeat the digits."
         return check_verification_code(args, messages)
     if name == "log_promise_to_pay":
-        return check_ptp_date(args, messages, today)
-    if (
-        name == "mark_disposition"
-        and args.get("status") == "PTP_AGREED"
-        and ptp_logged_this_turn(messages)
-    ):
-        return (
-            "Read the recorded date and amount back to the customer first, "
-            "then wait for their reply before ending the call."
-        )
+        return check_ptp_date(args, messages, today) or check_amount(args, messages, overdue)
     return None

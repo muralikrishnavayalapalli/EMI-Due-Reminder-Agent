@@ -6,7 +6,7 @@ from app.prompts import build_system_prompt
 from app.tools import execute_tool
 
 
-def test_prompt_includes_the_recorded_ptp_date_and_amount(db, verified_call):
+def test_prompt_says_that_a_proposal_is_not_confirmed(db, verified_call):
     promised_date = (clock.today() + timedelta(days=3)).isoformat()
     execute_tool(
         db,
@@ -19,7 +19,7 @@ def test_prompt_includes_the_recorded_ptp_date_and_amount(db, verified_call):
 
     assert promised_date in prompt
     assert "8,499" in prompt
-    assert "Do not negotiate another date" in prompt
+    assert "PROPOSED, NOT CONFIRMED" in prompt
 
 
 def test_prompt_uses_the_newest_ptp_event_by_id(db, verified_call):

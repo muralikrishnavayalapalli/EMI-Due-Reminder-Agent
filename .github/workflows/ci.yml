@@ -44,7 +44,37 @@ jobs:
 
       # Scripted model, so no API key and no cost. Exit code 1 if any case fails.
       - name: Run the mocked agent evals
-        run: python -m evals.run_eval
+        run: python -m evals.run_eval --json eval-report.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mocked-eval-report
+          path: eval-report.json
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # FRONTEND: lint, unit tests and a production build of the React dashboard.
+  # ---------------------------------------------------------------------------
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
 
   # ---------------------------------------------------------------------------
   # 2. DOCKER: build the image and prove the container actually starts.
@@ -85,7 +115,7 @@ jobs:
   # ---------------------------------------------------------------------------
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, docker]
+    needs: [test, frontend, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: read

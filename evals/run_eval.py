@@ -7,6 +7,7 @@
 
     python -m evals.run_eval --live --repeat 3  real model, uses your Groq quota
     ... --pause 5                               wait between runs (small rate limits)
+    (always saved in evals/results/, with model, date, commit and conversations)
     ... --judge                                 add a relevance score from an LLM judge
 
 Exit code: 0 = passed, 1 = failed, 2 = live run not complete (no key, provider errors).
@@ -27,6 +28,7 @@ from evals.schema import CATEGORIES, load_cases
 
 CASES = Path(__file__).parent / "cases.yaml"
 LIVE_CASES = Path(__file__).parent / "live_cases.yaml"
+RESULTS = Path(__file__).parent / "results"
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -48,6 +50,7 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def save(path: Path | None, data: dict) -> None:
     if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
@@ -59,7 +62,9 @@ def run_live(args, cases) -> int:
 
     data = live.run_live(cases, chat, args.repeat, args.pause)
     print(live.as_text(data, config.GROQ_MODEL))
-    save(args.json, data)
+    path = args.json or RESULTS / f"live_{data['about']['started_at'][:19].replace(':', '-')}.json"
+    save(path, data)
+    print(f"Saved with all conversations: {path}")
     if args.judge:
         print(live.judge_tone(data))
     return {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}[data["outcome"]]

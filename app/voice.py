@@ -10,6 +10,7 @@ from app.engine import handle_turn
 from app.models import CallSession
 from app.speech_text import normalize_transcript
 from app.stt import transcribe
+from app.tools import log_event
 
 logger = logging.getLogger("emi_agent")
 router = APIRouter()
@@ -60,7 +61,9 @@ def voice_turn(
             prompt=f"{session.customer.full_name}. EMI, PAN, overdue, penalty, interest, birth year.",
         )
     except Exception as exc:  # provider or network failure
-        logger.warning("speech-to-text failed: %r", exc)
+        logger.warning("speech-to-text failed: call=%s error=%s", session.id, type(exc).__name__)
+        log_event(db, session, "SPEECH_ERROR", {"error": type(exc).__name__})
+        db.commit()
         raise HTTPException(502, "Speech-to-text failed") from exc
     t1 = time.perf_counter()
 
@@ -72,6 +75,7 @@ def voice_turn(
 
     result = handle_turn(db, session, normalize_transcript(heard))
     t2 = time.perf_counter()
+    logger.info("voice turn: call=%s stt=%dms agent=%dms", session.id, (t1 - t0) * 1000, (t2 - t1) * 1000)
     return {
         "heard": heard,
         "reply": result.reply,

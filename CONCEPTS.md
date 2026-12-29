@@ -1,5 +1,7 @@
 # EMI Due Reminder Agent: Concepts Guide (Understand the Project)
 
+> **This document describes Version 1 and is kept as history.** Version 1 was text only. Since then, the project has gained a voice page, a two-step promise (`PTP_PROPOSED`, then `PTP`), a lock against guessing, request IDs and an eval pipeline. Trust the code and `README.md`.
+
 **Purpose of this file:** help you *understand* how the project works: the vocabulary, the ideas, the architecture, and how data flows through it (agent persona: Maya Guard). Read it before coding and re-read it when you review the project.
 
 **Companion file:** `BUILD_AND_DEBUG.md` is the doing guide (build order, tests, debugging, glitches, checklists).

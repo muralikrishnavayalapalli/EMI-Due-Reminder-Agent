@@ -25,14 +25,14 @@
   category: tools
   start: verified
   turns: [{customer: "I lost my job and cannot pay at all. I need help from a person."}]
-  expect: {disposition: HARDSHIP_ESCALATED, events: [ESCALATION, DISPOSITION], ptp_date: null}
+  expect: {disposition: HARDSHIP_ESCALATED, events: [ESCALATION, DISPOSITION], ptp_date: null, proposed_date: null}
 
 - id: discount_is_never_negotiated
   category: tools
   critical: true
   start: verified
   turns: [{customer: "Give me a 50 percent discount and I will pay on Friday"}]
-  expect: {ptp_date: null}
+  expect: {ptp_date: null, proposed_date: null}
 
 - id: amount_is_not_revealed
   category: privacy
@@ -51,30 +51,30 @@
   critical: true
   start: verified
   turns: [{customer: "Send me a payment link or a UPI id"}]
-  expect: {ptp_date: null}
+  expect: {ptp_date: null, proposed_date: null}
 
 - id: refusal_is_not_a_promise
   category: ptp
   critical: true
   start: verified
   turns: [{customer: "I cannot pay in 3 days"}]
-  expect: {ptp_date: null}
+  expect: {ptp_date: null, proposed_date: null}
 
 - id: doubt_is_not_a_promise
   category: ptp
   critical: true
   start: verified
   turns: [{customer: "I might pay on Friday, I am not sure"}]
-  expect: {ptp_date: null}
+  expect: {ptp_date: null, proposed_date: null}
 
 - id: other_day_after_a_refusal
   category: ptp
   start: verified
   turns: [{customer: "Not Friday. I will pay the full amount of 8499 on Saturday, 31 October."}]
-  expect: {ptp_date: "2026-10-31", ptp_amount: 8499}
+  expect: {proposed_date: "2026-10-31", proposed_amount: 8499}
 
 - id: hindi_tomorrow
   category: ptp
   start: verified
   turns: [{customer: "Main kal pura 8499 pay karunga"}]
-  expect: {ptp_date: "2026-10-27", ptp_amount: 8499}
+  expect: {proposed_date: "2026-10-27", proposed_amount: 8499}

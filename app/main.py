@@ -13,6 +13,7 @@ from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
 from app.tools import is_locked
+from app.tracing import RequestIdMiddleware, logger, setup_logging
 from app.voice import router as voice_router
 
 
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+setup_logging()
 app = FastAPI(title="EMI Due Reminder Agent", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
@@ -29,7 +31,9 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key"],
+    expose_headers=["X-Request-ID"],
 )
+app.add_middleware(RequestIdMiddleware)
 
 
 @app.get("/health")
@@ -48,8 +52,10 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
     if not customer:
         raise HTTPException(404, "Unknown Account")
     if customer.do_not_call:
+        logger.warning("call refused: customer=%s reason=do-not-call", customer.id)
         raise HTTPException(403, "Customer is on the do-not-call list")
     if is_locked(db, customer):
+        logger.warning("call refused: customer=%s reason=locked", customer.id)
         raise HTTPException(429, "Too many failed identity checks. Please try again later.")
     session, opening = start_call(db, customer)
     return {"session_id": session.id, "reply": opening, "state": session.state}
@@ -75,30 +81,40 @@ def turn(session_id: str, body: Turn, db: Session = Depends(get_db)):
 
 
 def require_key(x_api_key: str = Header(default="")):
-    if not hmac.compare_digest(x_api_key, config.ADMIN_API_KEY):
+    if not hmac.compare_digest(x_api_key.encode(), config.ADMIN_API_KEY.encode()):
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 
 @app.get("/metrics", dependencies=[Depends(require_key)])
 def metrics(db: Session = Depends(get_db)):
+    """Rates use verified calls: nobody can promise anything before the identity check."""
     rows = db.execute(
         select(CallSession.disposition, func.count()).group_by(CallSession.disposition)
     ).all()
     counts = {(d or "IN_PROGRESS"): n for d, n in rows}
     total = sum(counts.values())
-    done = total - counts.get("IN_PROGRESS", 0)
+    in_progress = counts.get("IN_PROGRESS", 0)
+    completed = total - in_progress
+    verified = db.scalar(select(func.count()).where(CallSession.verified.is_(True)))
+    promises = db.scalar(select(func.count()).where(CallSession.ptp_logged.is_(True)))
+    escalated = db.scalar(
+        select(func.count(CallEvent.session_id.distinct())).where(CallEvent.type == "ESCALATION")
+    )
 
-    def rate(key: str) -> float:
-        return round(counts.get(key, 0) / done, 3) if done else 0.0
+    def rate(part: int, whole: int) -> float:
+        return round(part / whole, 3) if whole else 0.0
 
-    escalated = counts.get("DISPUTED", 0) + counts.get("HARDSHIP_ESCALATED", 0)
     return {
         "total_calls": total,
-        "completed_calls": done,
+        "in_progress": in_progress,
+        "completed_calls": completed,
+        "verified_calls": verified,
         "by_disposition": counts,
-        "ptp_rate": rate("PTP_AGREED"),
-        "auth_failure_rate": rate("FAILED_AUTH"),
-        "containment_rate": round(1 - escalated / done, 3) if done else 0.0,
+        "promises": promises,
+        "promise_rate": rate(promises, verified),
+        "escalated_calls": escalated,
+        "escalation_rate": rate(escalated, verified),
+        "auth_failure_rate": rate(counts.get("FAILED_AUTH", 0), completed),
     }
 
 

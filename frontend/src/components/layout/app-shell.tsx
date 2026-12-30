@@ -1,59 +1,52 @@
-import { Menu, X } from 'lucide-react'
-import { useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
-import { ConnectionStatus } from '@/components/shared/connection-status'
-import { Sidebar } from './sidebar'
+import { Mic } from 'lucide-react'
+import { useEffect } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Logo } from '@/components/shared/logo'
+import { useHealth } from '@/lib/use-health'
 
-const pageMeta: Record<string, { title: string; description: string }> = {
-  '/': {
-    title: 'Overview',
-    description: 'Monitor the foundation of your EMI outreach operation.',
-  },
-  '/simulator': {
-    title: 'Live Simulator',
-    description: 'Prepare the conversation workspace for an agent session.',
-  },
-  '/calls': {
-    title: 'Call History',
-    description: 'Review completed conversations when a history API is available.',
-  },
-  '/escalations': {
-    title: 'Escalations',
-    description: 'Manage cases that require human follow-up.',
-  },
-}
+const REPOSITORY = 'https://github.com/muralikrishnavayalapalli/EMI-Due-Reminder-Agent'
+const API_DOCS = 'https://emi-due-reminder-api.onrender.com/docs'
 
 export function AppShell() {
-  const [open, setOpen] = useState(false)
-  const location = useLocation()
-  const meta = pageMeta[location.pathname] ?? pageMeta['/']
+  const { pathname } = useLocation()
+  useHealth()
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
 
   return (
-    <div className="app-shell">
-      <Sidebar open={open} onNavigate={() => setOpen(false)} />
-      {open && (
-        <button className="scrim" aria-label="Close navigation" onClick={() => setOpen(false)} />
-      )}
-      <main className="main-panel">
-        <header className="topbar">
-          <button
-            className="mobile-menu"
-            aria-label={open ? 'Close navigation' : 'Open navigation'}
-            onClick={() => setOpen(!open)}
-          >
-            {open ? <X /> : <Menu />}
-          </button>
-          <div>
-            <p className="eyebrow">Agent Operations Console</p>
-            <h1>{meta.title}</h1>
-            <p className="page-description">{meta.description}</p>
-          </div>
-          <ConnectionStatus compact />
-        </header>
-        <div className="page-content">
-          <Outlet />
+    <div className="app">
+      <a className="skip-link" href="#content">
+        Skip to the content
+      </a>
+      <header className="site-header">
+        <div className="wrap">
+          <Link className="brand" to="/">
+            <Logo />
+            <span>EMI Due Reminder Agent</span>
+          </Link>
+          <nav aria-label="Main">
+            <NavLink className="nav-link" to="/" end>
+              Home
+            </NavLink>
+            <NavLink className="nav-link nav-call" to="/demo">
+              <Mic size={19} aria-hidden="true" />
+              Demo call
+            </NavLink>
+          </nav>
         </div>
+      </header>
+      <main id="content" tabIndex={-1}>
+        <Outlet />
       </main>
+      <footer className="site-footer wrap">
+        <p>A portfolio demo with invented customers. No real phone calls are made.</p>
+        <p className="footer-links">
+          <a href={REPOSITORY}>Code on GitHub</a>
+          <a href={API_DOCS}>API docs</a>
+        </p>
+      </footer>
     </div>
   )
 }

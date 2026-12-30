@@ -1,9 +1,12 @@
 import { CircleAlert } from 'lucide-react'
 import { ConversationPanel } from './components/conversation-panel'
 import { SessionSetup } from './components/session-setup'
+import { usePageTitle } from '@/lib/use-page-title'
 import { useSimulator } from './hooks/use-simulator'
+import './simulator.css'
 
 export function SimulatorPage() {
+  usePageTitle('Demo call')
   const simulator = useSimulator()
   const setupDisabled = simulator.status === 'active' || simulator.status === 'completed'
 

@@ -24,10 +24,12 @@ export function ConversationPanel({
   disposition,
   onSend,
 }: ConversationPanelProps) {
-  const endRef = useRef<HTMLDivElement>(null)
+  const transcriptRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // Scroll only the transcript. scrollIntoView would move the whole page.
+    const transcript = transcriptRef.current
+    if (transcript) transcript.scrollTop = transcript.scrollHeight
   }, [messages, sending])
 
   const disabled = !state || completed || sending
@@ -54,7 +56,7 @@ export function ConversationPanel({
         </div>
       )}
 
-      <div className="transcript">
+      <div className="transcript" ref={transcriptRef}>
         {messages.length ? (
           messages.map((item) => <MessageBubble key={item.id} message={item} />)
         ) : (
@@ -64,7 +66,6 @@ export function ConversationPanel({
           </div>
         )}
         {sending && <p className="processing">Agent is processing the message…</p>}
-        <div ref={endRef} />
       </div>
 
       <MessageComposer disabled={disabled} onSend={onSend} />

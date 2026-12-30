@@ -47,7 +47,7 @@
 
 | Resource | URL | Purpose |
 |---|---|---|
-| **Frontend dashboard** | https://emi-due-reminder-agent.pages.dev | Operations dashboard and text conversation simulator |
+| **Website** | https://emi-due-reminder-agent.pages.dev | Explains the agent and lets you play the customer |
 | **Backend API** | https://emi-due-reminder-api.onrender.com | FastAPI service |
 | **Interactive API docs** | https://emi-due-reminder-api.onrender.com/docs | Explore and call the HTTP endpoints |
 | **OpenAPI schema** | https://emi-due-reminder-api.onrender.com/openapi.json | API schema |
@@ -112,16 +112,14 @@ The backend reads secrets and database configuration from Render environment var
 
 ## ✨ Features
 
-### Operations dashboard
+### Website
 
-The React application currently exposes these sections:
+The React application has two pages:
 
-- **Overview** — operations dashboard landing page.
-- **Live Simulator** — start a backend session and exchange text messages with the agent.
-- **Call History** — placeholder screen; the backend does not currently expose a call-history listing endpoint.
-- **Escalations** — placeholder screen; the backend does not currently expose an escalation-list or case-management endpoint.
+- **Home**: what the agent does, a sample call without sound, the four steps of a call and the safety rules.
+- **Demo call**: start a backend session and exchange text messages with the agent.
 
-The dashboard is a demonstration UI. The text simulator is the end-to-end frontend workflow verified against the deployed backend. The Call History and Escalations pages do not yet display live records or support operational actions.
+The website is a demonstration. You play the customer and no phone call is made. The backend has no endpoint yet that lists calls or cases, so there is no page for them.
 
 ### Conversation workflow
 
@@ -514,7 +512,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 ## ⚠️ Current scope and limitations
 
 - The deployed and verified React browser workflow is the **text simulator**.
-- Call History and Escalations are currently placeholder pages; no live list data or case-management actions are wired to backend endpoints.
+- There is no page for past calls or for cases that need a person. The backend saves them, but has no endpoint that lists them.
 - Backend audio upload, Groq Whisper transcription and a static voice page exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
 - `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.
 - The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.

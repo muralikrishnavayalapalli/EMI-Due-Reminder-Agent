@@ -117,7 +117,7 @@ The backend reads secrets and database configuration from Render environment var
 The React application has two pages:
 
 - **Home**: what the agent does, a sample call without sound, the four steps of a call and the safety rules.
-- **Demo call**: start a backend session and exchange text messages with the agent.
+- **Demo call**: choose one of the two demo customers and answer the agent by voice or by typing. You can interrupt the agent, and the call ends with a clear result.
 
 The website is a demonstration. You play the customer and no phone call is made. The backend has no endpoint yet that lists calls or cases, so there is no page for them.
 
@@ -145,9 +145,16 @@ The application exposes state-specific tools to the LLM. The server validates ea
 
 Configured rules include a maximum of two verification attempts in one call, a lock after six failed checks of one customer within 24 hours across all calls, a PTP date window of up to 30 days, and an amount threshold of 90%–100% of the overdue balance. The source code is authoritative for the current rules.
 
-### Voice-related backend components
+### How the voice works
 
-The backend contains an audio upload route (`POST /calls/{session_id}/voice`), Groq Whisper transcription integration, and a static voice page served under `/ui/voice.html`. It works in turns: record, upload, answer, speak. The React dashboard's simulator is text-only; its microphone and hands-free experience is not integrated. The repository's voice results document records earlier manual voice checks and lists further V5 checks still outstanding. **These components do not establish that the deployed React dashboard provides a fully integrated voice experience.** Test the static voice page and audio upload separately before claiming end-to-end browser voice support.
+Voice works in turns, not as a stream:
+
+1. The browser reads the agent's reply aloud with its own speech engine.
+2. The customer presses the microphone button and speaks. The recording ends after 1.2 seconds of silence, or when the button is pressed again.
+3. `POST /calls/{session_id}/voice` receives the recording, and Groq Whisper turns it into text.
+4. The conversation engine answers exactly as it does for a typed message.
+
+If the customer interrupts, the browser also sends how much of the reply was spoken. The backend then keeps only that part, so a "yes" can't confirm a date that nobody heard. No sound is stored. The voice depends on the browser and the device. The older page `/ui/voice.html` still works and needs no React build. Results of manual checks are in [docs/VOICE_RESULTS.md](docs/VOICE_RESULTS.md).
 
 ## 🏗️ Architecture and conversation flow
 
@@ -255,7 +262,7 @@ Text turn request:
 
 | Area | Technology | Use |
 |---|---|---|
-| Frontend | React 19, TypeScript, Vite | Operations dashboard and simulator |
+| Frontend | React 19, TypeScript, Vite | Home page and demo call |
 | UI / routing | React Router, Tailwind CSS, component utilities | Frontend layout and navigation |
 | Backend | Python 3.12, FastAPI, Uvicorn | HTTP API and application services |
 | LLM | Groq SDK | Conversation generation and tool-call requests |
@@ -292,10 +299,8 @@ EMI-Due-Reminder-Agent/
 ├── frontend/
 │   ├── src/
 │   │   ├── features/
-│   │   │   ├── overview/
-│   │   │   ├── simulator/
-│   │   │   ├── calls/
-│   │   │   └── escalations/
+│   │   │   ├── home/           # What the agent does, with a sample call
+│   │   │   └── call/           # The demo call: customers, microphone, voice
 │   │   ├── components/
 │   │   └── lib/
 │   ├── package.json
@@ -511,9 +516,10 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 
 ## ⚠️ Current scope and limitations
 
-- The deployed and verified React browser workflow is the **text simulator**.
+- The demo call is a simulation in the browser. No phone network is connected and nobody is called.
 - There is no page for past calls or for cases that need a person. The backend saves them, but has no endpoint that lists them.
-- Backend audio upload, Groq Whisper transcription and a static voice page exist. The React simulator is not integrated with them; further end-to-end browser voice validation remains outstanding.
+- Voice in the demo call was tested automatically with a fake microphone and a scripted model. Real microphones, speakers and phones need the manual checks in `docs/VOICE_RESULTS.md`.
+- All visitors share the two demo customers. After "don't call me" or six wrong answers, that customer is blocked for everybody until `python -m app.seed --reset` runs.
 - `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.
 - The API's `/calls` and turn endpoints do not currently require end-user authentication. Do not expose real customer data or use this prototype for actual debt collection.
 - The current database schema is initialized with `create_all()`; a production migration strategy is still needed.
@@ -534,7 +540,7 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 | Text conversation | Deployed and end-to-end verified | Broaden adversarial and boundary testing |
 | Frontend/backend integration | Deployed | Add stronger user/session access controls |
 | PostgreSQL persistence | Deployed on Neon | Introduce versioned migrations and backup/retention policy |
-| Audio backend | Turn-based upload route and static page | Streaming audio, if real-time calls are ever needed |
+| Voice | Turn-based, in the demo call and on the static page | Streaming audio, if real-time calls are ever needed |
 | Observability | Request IDs, audit events, log lines with durations, metrics based on verified calls | Collect logs outside Render, readiness checks |
 | Security | Prototype controls | Strong authentication, authorization, privacy and abuse review |
 | Documentation | Live deployment documented | Keep demo behavior and limitations synchronized with code |

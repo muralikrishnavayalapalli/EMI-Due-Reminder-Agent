@@ -34,7 +34,7 @@ export function SampleCall() {
         />
         <span className="time">{formatTime(SAMPLE_LENGTH)}</span>
       </div>
-      <p className="sample-note">This sample has no sound.</p>
+      <p className="sample-note">This sample has no sound. In the demo call, the agent speaks.</p>
     </section>
   )
 }

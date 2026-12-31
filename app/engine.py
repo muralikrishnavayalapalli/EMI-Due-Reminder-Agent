@@ -10,6 +10,9 @@ from app.guardrails import (
     clean_reply, fix_weekdays, is_abusive, leaks_debt_info, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
     wants_hold,
 )
+from app.introduction import (
+    DECLINED_REPLY, WRONG_PURPOSE_RE, asks_who_or_why, declines_check, introduction, opening_line,
+)
 from app.tool_checks import check_tool_request
 from app.tools import end_call, execute_tool, log_event, schemas_for_state
 from app.llm import chat
@@ -36,11 +39,7 @@ class TurnResult:
     hold_seconds: int = 0
 
 def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
-    opening = (
-        # Nobody is verified yet, so this line must not hint at a loan.
-        "Hello, this is an automated assistant. "
-        f"Am I speaking with {customer.full_name}?"
-    )
+    opening = opening_line(customer.full_name)  # nobody is verified yet, so no hint at a loan
     session = CallSession(
         customer_id=customer.id,
         state=State.GREETING.value,
@@ -82,6 +81,21 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
     if not s.verified and THIRD_PARTY_RE.search(text):
         end_call(db, s, "WRONG_PERSON", "Someone other than the customer answered.")
         return SAFE_GOODBYE
+
+    # A message with digits goes to the identity check, even if it also asks something.
+    if not s.verified and not re.search(r"\d{4}", text):
+        if declines_check(text):
+            end_call(db, s, "IDENTITY_DECLINED", "Customer did not want to share a secret detail")
+            return DECLINED_REPLY
+        if asks_who_or_why(text):
+            earlier = db.query(CallEvent).filter_by(session_id=s.id, type="INTRODUCTION").count()
+            answer = introduction(s, text, earlier)
+            if answer is None:
+                end_call(db, s, "IDENTITY_DECLINED", "Customer still had doubts about the call")
+                return DECLINED_REPLY
+            log_event(db, s, "INTRODUCTION", {"n": earlier + 1})
+            db.commit()
+            return answer
 
     if wants_hold(text):
         holds = db.query(CallEvent).filter_by(session_id=s.id, type="HOLD").count()
@@ -192,6 +206,11 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
             "reason": "debt information", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
         })
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
+    if not s.verified and WRONG_PURPOSE_RE.search(reply):
+        log_event(db, s, "BLOCKED_REPLY", {
+            "reason": "wrong purpose", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
+        })
+        reply = SAFE_GOODBYE if s.state == State.ENDED.value else introduction(s, user_text, earlier=0)
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
     history = list(s.history) + [

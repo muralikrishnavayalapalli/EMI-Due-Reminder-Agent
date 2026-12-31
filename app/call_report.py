@@ -12,6 +12,7 @@ INTERRUPTED = "[interrupted by customer]"
 # Only these events and these fields leave the server. The rest can hold notes,
 # refused texts of the AI or technical details.
 STEP_FIELDS: dict[str, tuple[str, ...]] = {
+    "INTRODUCTION": (),
     "VERIFY": ("success",),
     "PTP_PROPOSED": ("ptp_date", "amount"),
     "PTP": ("ptp_date", "amount"),

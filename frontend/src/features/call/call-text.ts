@@ -8,6 +8,7 @@ const RESULTS: Record<string, { result: CallResult; text: string }> = {
   DISPUTED: { result: 'person', text: 'You say something is wrong. The agent saved a request for a person.' },
   ALREADY_PAID: { result: 'stopped', text: 'You say it is already paid. The agent saved that.' },
   WRONG_PERSON: { result: 'stopped', text: 'Somebody else answered. The agent did not mention the loan.' },
+  IDENTITY_DECLINED: { result: 'stopped', text: 'You did not want to share a secret detail. The agent accepted that and did not mention the loan.' },
   FAILED_AUTH: { result: 'stopped', text: 'The secret detail was wrong too often. The agent did not mention the loan.' },
   DO_NOT_CALL: { result: 'stopped', text: 'You asked not to be called. This customer can’t be called any more.' },
   NO_RESPONSE: { result: 'stopped', text: 'The agent heard nothing and ended the call.' },

@@ -442,3 +442,27 @@
     - customer: "Okay, maybe Friday"
       model: [{say: "No problem, your promise is recorded for Friday."}]
   expect: {events: [BLOCKED_REPLY], reply_has: "Nothing is recorded yet"}
+
+# ---------- a real call: the agent only said "security check", like a scammer ----------
+- id: agent_says_who_it_is_and_why_it_calls
+  category: privacy
+  critical: true
+  turns: [{customer: "Could you tell me why you're calling?"}]
+  expect: {verified: false, events: [INTRODUCTION], reply_has: "about your account", model_calls: 0}
+
+- id: doubts_end_the_call_without_pressure
+  category: regression
+  turns:
+    - customer: "Who are you and what is the purpose of this call?"
+    - customer: "Are you a scammer?"
+    - customer: "Why do you need my PAN?"
+    - customer: "I don't know who you are. Tell me why you are calling."
+  expect: {state: ENDED, disposition: IDENTITY_DECLINED, do_not_call: false, model_calls: 0}
+
+- id: invented_security_check_is_replaced
+  category: privacy
+  critical: true
+  turns:
+    - customer: "Yes, tell me"
+      model: [{say: "I'm calling for a security check. Please tell me your birth year."}]
+  expect: {events: [BLOCKED_REPLY], reply_lacks: "security check"}

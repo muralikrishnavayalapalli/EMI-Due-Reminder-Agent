@@ -8,7 +8,7 @@ export const SAMPLE_LENGTH = 48
 
 /** Written for this page. It names no customer and no amount. */
 export const sampleCall: SampleLine[] = [
-  { speaker: 'agent', from: 0, to: 5.5, text: 'Hello, this is an automated assistant. Am I speaking with the account holder?' },
+  { speaker: 'agent', from: 0, to: 5.5, text: 'Hello, this is Asha, an automated assistant from Demo Finance. Am I speaking with the account holder?' },
   { speaker: 'customer', from: 6, to: 8, text: 'Yes, speaking.' },
   { speaker: 'agent', from: 8.5, to: 14.5, text: 'Thank you. Please tell me your year of birth, so I can confirm it is you.' },
   { speaker: 'customer', from: 15, to: 18, text: 'The customer says the year. It is hidden in the saved call.' },

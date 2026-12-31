@@ -17,7 +17,7 @@ router = APIRouter()
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
 # Helps the speech model with words that it otherwise mishears ("my sale was created").
 PAYMENT_WORDS = (
-    "EMI, PAN, year of birth, salary credited, due date, overdue, extra charges, penalty, interest, instalment, UPI."
+    "EMI, PAN, year of birth, salary credited, due date, overdue, extra charges, penalty, interest, instalment, UPI, scammer."
 )
 
 def _mark_interrupted_reply(session: CallSession, interrupt_at: int) -> None:

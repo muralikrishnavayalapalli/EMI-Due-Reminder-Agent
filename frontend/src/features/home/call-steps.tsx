@@ -4,7 +4,7 @@ const steps = [
   {
     name: 'Greet',
     question: 'Is this the right person?',
-    answer: 'The agent says it is an automated assistant and asks for the customer by name. It does not mention a loan yet.',
+    answer: 'The agent says its name, its company and that it is automated. Then it asks for the customer by name. It does not mention a loan yet.',
     otherwise: 'If somebody else answers, it says sorry and ends the call.',
   },
   {

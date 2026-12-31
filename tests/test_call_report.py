@@ -31,7 +31,7 @@ def test_open_call_shows_its_lines(client, call):
     assert body["disposition"] is None and body["ended_at"] is None
     assert body["lines"] == [{
         "speaker": "agent",
-        "text": "Hello, this is an automated assistant. Am I speaking with Rahul Sharma?",
+        "text": "Hello, this is Asha, an automated assistant from Demo Finance. Am I speaking with Rahul Sharma?",
         "interrupted": False,
     }]
     assert body["steps"] == []

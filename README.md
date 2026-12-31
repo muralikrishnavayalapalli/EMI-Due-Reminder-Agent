@@ -511,6 +511,8 @@ The evaluation framework is a development aid. Passing a test suite or judge sco
 | `ADMIN_API_KEY` | Protects `/metrics` and `/dispositions` | Replace `dev-key` with a strong secret |
 | `GROQ_STT_MODEL` | Speech transcription model | `whisper-large-v3-turbo` |
 | `GROQ_STT_LANGUAGE` | Transcription language | `en` |
+| `AGENT_NAME` | Name that the agent uses in its first sentence | `Asha` |
+| `COMPANY_NAME` | Company that the agent calls for. Spoken before the identity check, so words like "loan" are refused | `Demo Finance` (invented) |
 | `HOLD_SECONDS` | Maximum hold duration configured by the application | `120` |
 | `MAX_HOLDS` | Maximum permitted holds | `1` |
 | `LOCKOUT_FAILURES` | Failed identity checks of one customer before the lock | `6` |

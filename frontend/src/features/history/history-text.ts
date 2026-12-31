@@ -10,6 +10,7 @@ const ENDINGS: Record<string, string> = {
   DISPUTED: 'customer says something is wrong',
   ALREADY_PAID: 'customer says it is paid',
   WRONG_PERSON: 'wrong person',
+  IDENTITY_DECLINED: 'customer did not want to share a secret detail',
   FAILED_AUTH: 'identity not confirmed',
   DO_NOT_CALL: 'customer wants no more calls',
   NO_RESPONSE: 'no answer',
@@ -19,6 +20,8 @@ const ENDINGS: Record<string, string> = {
 /** What the code did, in words. Unknown steps get null, so a newer server never shows a raw name. */
 export function describeStep(step: ReportStep): string | null {
   switch (step.type) {
+    case 'INTRODUCTION':
+      return 'The agent explained who it is and why it calls'
     case 'VERIFY':
       return step.success ? 'Identity confirmed' : 'The secret detail was wrong'
     case 'PTP_PROPOSED':

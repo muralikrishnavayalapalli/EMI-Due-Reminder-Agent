@@ -13,7 +13,7 @@ export function CustomerPicker({ startingId, notice, onChoose }: CustomerPickerP
       <h1>Who do you want to be?</h1>
       <p className="picker-intro">
         Choose a customer. The agent starts the call and your microphone stays on, like in a phone call. You can also
-        type. Both customers are invented and no phone rings.
+        type. The customers and the company are invented, and no phone rings.
       </p>
       {notice && (
         <p className="notice" role="alert">

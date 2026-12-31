@@ -4,6 +4,33 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DemoPage } from './demo-page'
+import type { ListeningMode, MicrophoneEvents } from './voice/microphone'
+
+/** Stands in for the real microphone, which needs a browser. */
+const microphone = vi.hoisted(() => ({
+  available: false,
+  allowed: true,
+  muted: false,
+  mode: 'off' as ListeningMode,
+  closed: 0,
+  events: null as MicrophoneEvents | null,
+}))
+
+vi.mock('./voice/microphone', () => ({
+  canRecord: () => microphone.available,
+  Microphone: {
+    open: async (events: MicrophoneEvents) => {
+      if (!microphone.allowed) throw new DOMException('no', 'NotAllowedError')
+      microphone.events = events
+      return {
+        setMode: (mode: ListeningMode) => (microphone.mode = mode),
+        setMuted: (muted: boolean) => (microphone.muted = muted),
+        agentStarted: () => {},
+        close: () => (microphone.closed += 1),
+      }
+    },
+  },
+}))
 
 type Reply = { body?: unknown; status?: number; fail?: boolean }
 const opening = { session_id: 'call-1', reply: 'Hello. Am I speaking with Rahul Sharma?', state: 'GREETING' }
@@ -130,88 +157,102 @@ describe('demo call by typing', () => {
 })
 
 describe('demo call by voice', () => {
-  const stopTrack = vi.fn()
-
-  class FakeRecorder {
-    static size = 5000
-    state = 'inactive'
-    mimeType = 'audio/webm'
-    ondataavailable: ((event: { data: Blob }) => void) | null = null
-    onstop: (() => void) | null = null
-    start() {
-      this.state = 'recording'
-    }
-    stop() {
-      this.state = 'inactive'
-      this.ondataavailable?.({ data: new Blob(['x'.repeat(FakeRecorder.size)]) })
-      this.onstop?.()
-    }
-  }
-
-  function allowMicrophone(getUserMedia: () => Promise<unknown>) {
-    vi.stubGlobal('MediaRecorder', FakeRecorder)
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
-  }
+  const recording = new Blob(['sound'], { type: 'audio/webm' })
+  const spokenTurn = (reply: string, heard: string) => ({ body: { ...turn(reply).body, heard } })
+  const say = () => act(() => microphone.events?.onSpeech())
+  const stop = (blob: Blob | null = recording) => act(async () => void microphone.events?.onAnswer(blob))
 
   beforeEach(() => {
-    FakeRecorder.size = 5000
-    stopTrack.mockReset()
-    allowMicrophone(async () => ({ active: true, getTracks: () => [{ stop: stopTrack }] }))
+    microphone.available = true
+    microphone.allowed = true
+    microphone.mode = 'off'
+    microphone.closed = 0
   })
 
   afterEach(() => {
-    Reflect.deleteProperty(navigator, 'mediaDevices')
+    microphone.available = false
   })
 
-  it('sends a spoken answer and shows what the server understood', async () => {
-    serverSays({ body: opening }, { body: { ...turn('Year of birth?').body, heard: 'Yes, speaking.' } })
+  it('listens by itself and goes on after every answer, without a button', async () => {
+    serverSays({ body: opening }, spokenTurn('Year of birth?', 'Yes, speaking.'), spokenTurn('Thank you.', 'It is 1995'))
     await startAsRahul()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
+    expect(microphone.mode).toBe('answer')
+    say()
+    expect(screen.getByText('Listening')).toBeTruthy()
+    await stop()
     await screen.findAllByText('Year of birth?')
     expect(fetchMock.mock.calls[1][0]).toBe('/api/calls/call-1/voice')
-    expect(customerLines()).toEqual(['CustomerYes, speaking.'])
+    expect(microphone.mode).toBe('answer')
+    say()
+    await stop()
+    await screen.findAllByText('Thank you.')
+    expect(customerLines()).toEqual(['CustomerYes, speaking.', 'CustomerIt is 1995'])
+    expect(microphone.closed).toBe(0)
   })
 
-  it('closes the microphone before the agent answers', async () => {
-    serverSays({ body: opening }, { body: { ...turn('Year of birth?').body, heard: 'Yes' } })
+  it('does not listen while the agent is thinking', async () => {
+    serverSays({ body: opening })
+    fetchMock.mockReturnValueOnce(new Promise(() => {}))
     await startAsRahul()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
-    await screen.findAllByText('Year of birth?')
-    expect(stopTrack).toHaveBeenCalledOnce()
+    say()
+    await stop()
+    expect(screen.getByText('One moment')).toBeTruthy()
+    expect(microphone.mode).toBe('off')
   })
 
-  it('does not send an empty recording', async () => {
-    FakeRecorder.size = 10
+  it('does not send a noise', async () => {
     serverSays({ body: opening })
     await startAsRahul()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('did not hear anything')
+    say()
+    await stop(null)
+    expect(screen.getByText('Your turn')).toBeTruthy()
+    expect(microphone.mode).toBe('answer')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('can be muted and turned on again', async () => {
+    serverSays({ body: opening })
+    await startAsRahul()
+    const mute = screen.getByRole('button', { name: 'Mute the microphone' })
+    await user.click(mute)
+    expect([microphone.mode, microphone.muted]).toEqual(['off', true])
+    expect(screen.getByText('Your microphone is off')).toBeTruthy()
+    await user.click(mute)
+    expect([microphone.mode, microphone.muted]).toEqual(['answer', false])
+  })
+
+  it('asks if somebody is still there after a long silence, but not when muted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    serverSays({ body: opening }, turn('Hello, are you still there?'))
+    await startAsRahul()
+    await user.click(screen.getByRole('button', { name: 'Mute the microphone' }))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(sentTexts()).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Mute the microphone' }))
+    await act(() => vi.advanceTimersByTimeAsync(15_100))
+    expect(sentTexts()).toEqual([''])
   })
 
   it('switches to typing when the microphone is refused', async () => {
-    allowMicrophone(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+    microphone.allowed = false
     serverSays({ body: opening })
     await startAsRahul()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    expect(await screen.findByRole('textbox', { name: 'Your answer' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain('microphone is not available')
   })
 
-  it('switches the microphone off when the call ends', async () => {
+  it('closes the microphone when the call ends, and ignores what was still recorded', async () => {
     serverSays({ body: opening })
     await startAsRahul()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    await screen.findByRole('button', { name: 'Send my answer' })
+    say()
     await user.click(screen.getByRole('button', { name: 'End call' }))
-    expect(stopTrack).toHaveBeenCalled()
+    await stop()
+    expect(microphone.closed).toBe(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('tells the server where the customer interrupted the agent', async () => {
+  it('stops the agent when the customer interrupts, and tells the server where', async () => {
     class FakeUtterance {
       onstart: (() => void) | null = null
       onboundary: ((event: { charIndex: number }) => void) | null = null
@@ -220,7 +261,6 @@ describe('demo call by voice', () => {
         this.text = text
       }
     }
-    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
     const synth = {
       speaking: false,
       getVoices: () => [],
@@ -231,12 +271,15 @@ describe('demo call by voice', () => {
         utterance.onboundary?.({ charIndex: 12 })
       },
     }
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
     vi.stubGlobal('speechSynthesis', synth)
-    serverSays({ body: opening }, { body: { ...turn('Year of birth?').body, heard: 'Yes' } })
+    serverSays({ body: opening }, spokenTurn('Year of birth?', 'Yes'))
     await startAsRahul()
     expect(screen.getByText('The agent is speaking')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Speak' }))
-    await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
+    expect(microphone.mode).toBe('interrupt')
+    say()
+    expect(synth.cancel).toHaveBeenCalled()
+    await stop()
     await screen.findAllByText('Year of birth?')
     expect((fetchMock.mock.calls[1][1].body as FormData).get('interrupt_at')).toBe('12')
   })

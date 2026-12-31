@@ -12,8 +12,8 @@ export function CustomerPicker({ startingId, notice, onChoose }: CustomerPickerP
     <div className="wrap picker">
       <h1>Who do you want to be?</h1>
       <p className="picker-intro">
-        Choose a customer. The agent then starts the call, and you answer by voice or by typing. Both customers are
-        invented and no phone rings.
+        Choose a customer. The agent starts the call and your microphone stays on, like in a phone call. You can also
+        type. Both customers are invented and no phone rings.
       </p>
       {notice && (
         <p className="notice" role="alert">
@@ -53,15 +53,17 @@ export function CustomerPicker({ startingId, notice, onChoose }: CustomerPickerP
           )
         })}
       </ul>
-      <p className="muted" aria-live="polite">
-        {startingId
-          ? 'Connecting. If the server was asleep, this can take up to one minute.'
-          : 'The free server sleeps when nobody uses it. The first call can take up to one minute to start.'}
-      </p>
-      <p className="muted">
-        Your voice and your words go to the server and to Groq, which turns them into text and answers. Please don’t
-        say anything private.
-      </p>
+      <div className="picker-notes muted">
+        <p aria-live="polite">
+          {startingId
+            ? 'Connecting. Please allow the microphone if the browser asks. A sleeping server needs up to one minute.'
+            : 'The free server sleeps when nobody uses it. The first call can take up to one minute to start.'}
+        </p>
+        <p>
+          Your voice and your words go to the server and to Groq, which turns them into text and answers. Please don’t
+          say anything private.
+        </p>
+      </div>
     </div>
   )
 }

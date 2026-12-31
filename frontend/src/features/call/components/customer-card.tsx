@@ -15,7 +15,7 @@ export function CustomerCard({ customer }: { customer: DemoCustomer }) {
             {customer.amount}, {customer.daysLate} days late
           </dd>
         </div>
-        <div className="wide">
+        <div>
           <dt>Your secret detail</dt>
           <dd>
             Born in {customer.birthYear}, or PAN ends in {customer.panLast4}

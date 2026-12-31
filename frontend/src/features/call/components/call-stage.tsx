@@ -1,4 +1,4 @@
-import { Keyboard, Mic, PhoneOff, Square, Volume2, VolumeX } from 'lucide-react'
+import { Keyboard, Mic, MicOff, PhoneOff, Volume2, VolumeX } from 'lucide-react'
 import { ResultChip } from '@/components/shared/result-chip'
 import { describeResult, suggestAnswer } from '../call-text'
 import type { DemoCustomer } from '../customers'
@@ -14,7 +14,7 @@ interface CallStageProps {
 }
 
 export function CallStage({ call, customer }: CallStageProps) {
-  const { phase, typing } = call
+  const { phase, typing, muted } = call
   const lastReply = call.lines.findLast((line) => line.kind === 'agent')?.text ?? ''
 
   if (phase === 'ended') {
@@ -32,15 +32,15 @@ export function CallStage({ call, customer }: CallStageProps) {
   }
 
   const titles = {
-    'your-turn': ['Your turn', typing ? 'Type your answer' : 'Press the button and speak'],
-    listening: ['Listening', 'Stop speaking when you are finished'],
+    'your-turn': ['Your turn', typing ? 'Type your answer' : 'Just speak, the microphone is on'],
+    listening: ['Listening', 'The agent answers when you stop speaking'],
     thinking: ['One moment', 'The agent is thinking'],
-    speaking: ['The agent is speaking', typing ? 'You can already answer' : 'Press the button to interrupt'],
+    speaking: ['The agent is speaking', typing ? 'You can already answer' : 'You can interrupt it, just speak'],
     starting: ['', ''],
     choose: ['', ''],
   }
   const [title, subtitle] = titles[phase]
-  const listening = phase === 'listening'
+  const micOff = muted && !typing
 
   return (
     <section className={`stage stage-${phase}`} aria-label="Voice">
@@ -55,7 +55,13 @@ export function CallStage({ call, customer }: CallStageProps) {
       <div className="stage-status" aria-live="polite">
         <p className="stage-title">{title}</p>
         <p className="stage-subtitle">
-          {call.holdUntil && phase === 'your-turn' ? <HoldCountdown until={call.holdUntil} /> : subtitle}
+          {call.holdUntil && phase === 'your-turn' ? (
+            <HoldCountdown until={call.holdUntil} />
+          ) : micOff ? (
+            'Your microphone is off'
+          ) : (
+            subtitle
+          )}
         </p>
       </div>
       <LevelBars />
@@ -75,17 +81,15 @@ export function CallStage({ call, customer }: CallStageProps) {
       {typing ? (
         <AnswerForm waiting={phase === 'thinking'} onSend={call.answerByText} />
       ) : (
-        <button
-          className="mic"
-          onClick={() => void call.pressMicrophone()}
-          aria-label={listening ? 'Send my answer' : 'Speak'}
-          aria-disabled={phase === 'thinking'}
-        >
-          {listening ? <Square size={38} fill="currentColor" /> : <Mic size={46} strokeWidth={1.8} />}
-        </button>
+        <div className="mic-control">
+          <button className="mic" onClick={call.toggleMute} aria-pressed={muted} aria-label="Mute the microphone">
+            {muted ? <MicOff size={36} strokeWidth={1.8} /> : <Mic size={36} strokeWidth={1.8} />}
+          </button>
+          <span aria-hidden="true">{muted ? 'Unmute' : 'Mute'}</span>
+        </div>
       )}
       <div className="stage-actions">
-        <button onClick={call.toggleTyping}>
+        <button onClick={() => void call.toggleTyping()}>
           {typing ? <Mic size={20} /> : <Keyboard size={20} />}
           {typing ? 'Use voice' : 'Type instead'}
         </button>

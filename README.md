@@ -149,12 +149,12 @@ Configured rules include a maximum of two verification attempts in one call, a l
 
 Voice works in turns, not as a stream:
 
-1. The browser reads the agent's reply aloud with its own speech engine.
-2. The customer presses the microphone button and speaks. The recording ends after 1.2 seconds of silence, or when the button is pressed again.
+1. The microphone stays on for the whole call, like on a phone. It can be muted, and typing works at any time.
+2. The browser reads the agent's reply aloud with its own speech engine. Then the page listens by itself, and an answer ends after 1.2 seconds of silence.
 3. `POST /calls/{session_id}/voice` receives the recording, and Groq Whisper turns it into text.
 4. The conversation engine answers exactly as it does for a typed message.
 
-If the customer interrupts, the browser also sends how much of the reply was spoken. The backend then keeps only that part, so a "yes" can't confirm a date that nobody heard. No sound is stored. The voice depends on the browser and the device. The older page `/ui/voice.html` still works and needs no React build. Results of manual checks are in [docs/VOICE_RESULTS.md](docs/VOICE_RESULTS.md).
+The customer can interrupt the agent by speaking. The page first learns how loud the agent comes back from the speakers, so that the agent does not interrupt itself. Headphones make this more reliable. The browser then also sends how much of the reply was spoken. The backend then keeps only that part, so a "yes" can't confirm a date that nobody heard. No sound is stored. The voice depends on the browser and the device. The older page `/ui/voice.html` still works and needs no React build. Results of manual checks are in [docs/VOICE_RESULTS.md](docs/VOICE_RESULTS.md).
 
 ## 🏗️ Architecture and conversation flow
 

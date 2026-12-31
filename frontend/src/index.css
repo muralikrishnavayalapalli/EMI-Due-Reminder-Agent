@@ -200,8 +200,8 @@ p {
   flex-wrap: wrap;
   gap: 8px 40px;
   justify-content: space-between;
-  padding-bottom: 32px;
-  padding-top: 32px;
+  padding-bottom: 22px;
+  padding-top: 22px;
   width: 100%;
 }
 
@@ -279,7 +279,7 @@ p {
   align-items: center;
   display: flex;
   gap: 3px;
-  height: 132px;
+  height: 104px;
 }
 
 .sound-bars span {
@@ -320,17 +320,29 @@ p {
   }
 
   .site-header .wrap {
-    gap: 6px;
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding-bottom: 8px;
+    padding-top: 8px;
   }
 
-  .site-header nav {
-    gap: 6px;
-    margin-left: 0;
+  .brand {
+    line-height: 1.2;
+  }
+
+  /* The logo already links to Home, so everything fits in one row. */
+  .site-header nav > :first-child {
+    display: none;
+  }
+
+  .nav-link {
+    padding: 0 14px;
+    white-space: nowrap;
   }
 
   .sound-bars {
     gap: 2px;
-    height: 88px;
+    height: 72px;
   }
 
   .sound-bars span:nth-child(even) {

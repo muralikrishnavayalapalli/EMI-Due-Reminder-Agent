@@ -10,6 +10,17 @@ export function Transcript({ lines, waiting }: { lines: CallLine[]; waiting: boo
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [lines, waiting])
 
+  useEffect(() => {
+    // Also show the newest line when the box appears on a phone, or when the window changes.
+    const list = listRef.current
+    if (!list || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      list.scrollTop = list.scrollHeight
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <section className="card transcript-card">
       <h2>Transcript</h2>

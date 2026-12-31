@@ -3,10 +3,11 @@ import { CallApiError, sendRecording, sendText, startCall } from './api/call-api
 import { explainStartError, hideDigits } from './call-text'
 import type { AgentState, CallLine, CallPhase, TurnAnswer } from './call-types'
 import type { DemoCustomer } from './customers'
-import { canRecord, Microphone, type Recording } from './voice/microphone'
+import { canRecord, Microphone, type ListeningMode, type MicrophoneEvents } from './voice/microphone'
 import { canSpeak, prepareSpeech, speak, unlockSpeech, type Speech } from './voice/speech'
 
-const NOTHING_HEARD = 'I did not hear anything. Press the button and speak, or type your answer.'
+/** Then the agent asks if somebody is still there. After the second time it ends the call. */
+const SILENCE_MS = 15_000
 const NO_VOICE = 'Your browser did not play the voice. Please read the answer in the transcript.'
 const NO_MICROPHONE = 'The microphone is not available. You can type your answers.'
 
@@ -25,6 +26,7 @@ export function useCall(onLevel: (level: number) => void) {
   /** The same value for code that waits for the server while somebody presses the button. */
   const sound = useRef(soundOn)
   const [typing, setTyping] = useState(() => !canRecord())
+  const [muted, setMuted] = useState(false)
   const [holdUntil, setHoldUntil] = useState<number | null>(null)
 
   /** Goes up when a call ends or a new one starts. Answers of an older call are ignored. */
@@ -34,7 +36,6 @@ export function useCall(onLevel: (level: number) => void) {
   const speech = useRef<Speech | null>(null)
   const interruptAt = useRef(0)
   const microphone = useRef<Microphone | null>(null)
-  const recording = useRef<Recording | null>(null)
 
   const release = useCallback(() => {
     run.current += 1
@@ -42,8 +43,6 @@ export function useCall(onLevel: (level: number) => void) {
     interruptAt.current = 0
     speech.current?.cancel()
     speech.current = null
-    recording.current?.cancel()
-    recording.current = null
     microphone.current?.close()
     microphone.current = null
     setHoldUntil(null)
@@ -64,7 +63,7 @@ export function useCall(onLevel: (level: number) => void) {
       speech.current = null
       if (!heard) setNotice(NO_VOICE)
       setPhase(next)
-    })
+    }, () => microphone.current?.agentStarted())
   }
 
   const start = async (chosen: DemoCustomer) => {
@@ -75,9 +74,13 @@ export function useCall(onLevel: (level: number) => void) {
     if (sound.current) unlockSpeech()
     setCustomer(chosen)
     setNotice(null)
+    setMuted(false)
     setPhase('starting')
+    // Ask for the microphone now, so the question does not come while the agent speaks.
+    const microphoneReady = typing ? Promise.resolve() : openMicrophone(current)
     try {
       const call = await startCall(chosen.accountId)
+      await microphoneReady
       if (current !== run.current) return
       sessionId.current = call.sessionId
       setAgentState(call.state)
@@ -86,6 +89,7 @@ export function useCall(onLevel: (level: number) => void) {
       say(call.reply, 'your-turn')
     } catch (error) {
       if (current !== run.current) return
+      release()
       setNotice(explainStartError((error as CallApiError).status, chosen))
       setPhase('choose')
     } finally {
@@ -153,14 +157,23 @@ export function useCall(onLevel: (level: number) => void) {
     return turn(() => sendText(sessionId.current, trimmed))
   }
 
-  const pressMicrophone = async () => {
-    if (phase === 'listening') {
-      recording.current?.finish()
-      return
+  const openMicrophone = async (current: number) => {
+    try {
+      const opened = await Microphone.open({
+        onLevel,
+        onSpeech: () => current === run.current && events.current?.onSpeech(),
+        onAnswer: (recording) => current === run.current && events.current?.onAnswer(recording),
+      })
+      if (current === run.current) microphone.current = opened
+      else opened.close()
+    } catch {
+      if (current !== run.current) return
+      setNotice(NO_MICROPHONE)
+      setTyping(true)
     }
-    if (busy.current || (phase !== 'your-turn' && phase !== 'speaking')) return
-    const current = run.current
-    busy.current = true
+  }
+
+  const customerSpeaks = () => {
     if (speech.current) {
       // 0 means that no sound came yet, so the customer answers what is on the screen.
       interruptAt.current = speech.current.spokenCharacters()
@@ -170,49 +183,46 @@ export function useCall(onLevel: (level: number) => void) {
     setNotice(null)
     setHoldUntil(null)
     setPhase('listening')
-    try {
-      microphone.current ??= new Microphone()
-      const opened = microphone.current
-      await opened.open()
-      if (current !== run.current) {
-        opened.close()
-        return
-      }
-      recording.current = opened.record({
-        onLevel,
-        onEnd: (blob) => {
-          recording.current = null
-          busy.current = false
-          // Windows makes other sounds quieter while a microphone is open. That includes the agent.
-          opened.close()
-          if (current !== run.current) return
-          if (!blob) {
-            setNotice(NOTHING_HEARD)
-            setPhase('your-turn')
-            return
-          }
-          setLines((before) => before.filter((item) => !item.unconfirmed))
-          void turn(() => sendRecording(sessionId.current, blob, interruptAt.current))
-        },
-      })
-    } catch {
-      if (current !== run.current) return
-      busy.current = false
-      setNotice(NO_MICROPHONE)
-      setTyping(true)
-      setPhase('your-turn')
-    }
   }
 
-  const toggleTyping = () => {
-    if (phase === 'listening') {
-      recording.current?.cancel()
-      recording.current = null
-      busy.current = false
-      onLevel(0)
+  const customerAnswered = (recording: Blob | null) => {
+    if (busy.current) return
+    if (!recording) {
       setPhase('your-turn')
+      return
     }
-    setTyping(!typing)
+    setLines((before) => before.filter((item) => !item.unconfirmed))
+    void turn(() => sendRecording(sessionId.current, recording, interruptAt.current))
+  }
+
+  /** The microphone lives longer than one render, so it always calls the newest functions. */
+  const events = useRef<Pick<MicrophoneEvents, 'onSpeech' | 'onAnswer'> | null>(null)
+  useEffect(() => {
+    events.current = { onSpeech: customerSpeaks, onAnswer: customerAnswered }
+  })
+
+  const deaf = muted || typing
+  useEffect(() => {
+    const modes: Partial<Record<CallPhase, ListeningMode>> = { 'your-turn': 'answer', listening: 'answer', speaking: 'interrupt' }
+    microphone.current?.setMuted(deaf)
+    microphone.current?.setMode(deaf ? 'off' : (modes[phase] ?? 'off'))
+  }, [phase, deaf])
+
+  const toggleMute = () => {
+    if (!muted && phase === 'listening') setPhase('your-turn')
+    setMuted(!muted)
+  }
+
+  const toggleTyping = async () => {
+    if (!typing) {
+      if (phase === 'listening') setPhase('your-turn')
+      setTyping(true)
+      return
+    }
+    setNotice(null)
+    setMuted(false)
+    if (!microphone.current) await openMicrophone(run.current)
+    if (microphone.current) setTyping(false)
   }
 
   const toggleSound = () => {
@@ -238,22 +248,22 @@ export function useCall(onLevel: (level: number) => void) {
     setPhase('choose')
   }
 
-  // The agent waits as long as it promised, and then asks once if somebody is still there.
-  const holdIsOver = useCallback(() => {
-    if (phase !== 'your-turn' || busy.current) return
-    void turn(() => sendText(sessionId.current, ''))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `turn` is new in every render; phase is what matters.
+  // After a long silence the agent asks if somebody is still there. If it promised to wait, it waits that long.
+  const nobodyAnswers = useCallback(() => {
+    if (!busy.current) void turn(() => sendText(sessionId.current, ''))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `turn` is new in every render; the timer below restarts with the phase.
   }, [phase])
 
   useEffect(() => {
-    if (!holdUntil) return
-    const timer = window.setTimeout(holdIsOver, Math.max(0, holdUntil - Date.now()))
+    if (phase !== 'your-turn' || (deaf && !holdUntil)) return
+    const wait = holdUntil ? Math.max(0, holdUntil - Date.now()) : SILENCE_MS
+    const timer = window.setTimeout(nobodyAnswers, wait)
     return () => window.clearTimeout(timer)
-  }, [holdUntil, holdIsOver])
+  }, [phase, deaf, holdUntil, nobodyAnswers])
 
   return {
-    phase, customer, agentState, lines, disposition, notice, soundOn, typing, holdUntil,
-    start, answerByText, pressMicrophone, toggleTyping, toggleSound, end, reset,
+    phase, customer, agentState, lines, disposition, notice, soundOn, typing, muted, holdUntil,
+    start, answerByText, toggleMute, toggleTyping, toggleSound, end, reset,
   }
 }
 

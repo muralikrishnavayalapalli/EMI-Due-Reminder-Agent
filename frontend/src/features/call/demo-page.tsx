@@ -40,10 +40,8 @@ export function DemoPage() {
   return (
     <div className="wrap call-page" data-view={view} ref={pageRef}>
       <div className="call-heading">
-        <div>
-          <h1>Demo call</h1>
-          <p className="muted">You play the customer. No phone rings.</p>
-        </div>
+        <h1>Demo call</h1>
+        <p className="muted">You play the customer. No phone rings.</p>
         <CallProgress state={call.agentState} />
       </div>
       <div className="view-switch" role="group" aria-label="Show">

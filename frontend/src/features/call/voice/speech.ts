@@ -1,5 +1,6 @@
 const PLEASANT_VOICES = ['neerja', 'swara', 'heera', 'veena', 'priya', 'aria', 'jenny', 'sonia', 'samantha', 'zira']
-const RATE = 1.1
+/** 1 is the normal speed of the voice, which sounds slow in a call. */
+const RATE = 1.2
 const CHARACTERS_PER_SECOND = 14
 /** Some online voices stop in the middle of a long text, so a long reply is cut between sentences. */
 const MAX_PIECE = 180
@@ -35,7 +36,7 @@ export function unlockSpeech(): void {
 }
 
 /** Calls onDone(true) after the last word, or onDone(false) if no voice made a sound. */
-export function speak(text: string, onDone: (heard: boolean) => void): Speech {
+export function speak(text: string, onDone: (heard: boolean) => void, onSound?: () => void): Speech {
   const pieces = cut(text)
   let finished = false
   let index = 0
@@ -98,6 +99,7 @@ export function speak(text: string, onDone: (heard: boolean) => void): Speech {
     utterance.onstart = () => {
       if (!isCurrent()) return
       startedAt = performance.now()
+      if (index === 0) onSound?.()
       window.clearTimeout(timer)
       timer = window.setTimeout(checkForEnd, CHECK_EVERY_MS, 0)
     }

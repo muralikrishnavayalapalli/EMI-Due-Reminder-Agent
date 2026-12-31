@@ -35,11 +35,11 @@ describe('app', () => {
   it('links only to pages that work', () => {
     open('/')
     const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(['Home', 'Demo call'])
+    expect(links.map((link) => link.textContent)).toEqual(['Home', 'Call history', 'Demo call'])
     expect(links[0].getAttribute('aria-current')).toBe('page')
   })
 
-  it.each(['/calls', '/escalations', '/unknown'])('sends %s to Home', async (path) => {
+  it.each(['/escalations', '/unknown'])('sends %s to Home', async (path) => {
     open(path)
     expect(await screen.findByRole('heading', { level: 1 })).toHaveProperty(
       'textContent',

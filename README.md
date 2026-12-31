@@ -114,12 +114,14 @@ The backend reads secrets and database configuration from Render environment var
 
 ### Website
 
-The React application has two pages:
+The React application has three pages:
 
 - **Home**: what the agent does, a sample call without sound, the four steps of a call and the safety rules.
 - **Demo call**: choose one of the two demo customers and answer the agent by voice or by typing. You can interrupt the agent, and the call ends with a clear result.
 
-The website is a demonstration. You play the customer and no phone call is made. The backend has no endpoint yet that lists calls or cases, so there is no page for them.
+- **Call history**: the demo calls that you made in this browser, with the transcript, every step that the code decided, and a button that reads the call aloud.
+
+The website is a demonstration. You play the customer and no phone call is made. There is no login, so there is no public list of calls either: the browser remembers the random IDs of its own calls, and the backend returns a call only for its ID.
 
 ### Conversation workflow
 
@@ -209,6 +211,7 @@ The primary HTTP routes include:
 |---|---|---|
 | `GET` | `/health` | Application health response |
 | `POST` | `/calls` | Start a session using an account ID |
+| `GET` | `/calls/{session_id}` | Read one call: lines, steps and result. The random ID is the key |
 | `POST` | `/calls/{session_id}/turn` | Submit a text turn |
 | `POST` | `/calls/{session_id}/voice` | Submit audio for transcription and agent processing |
 | `GET` | `/metrics` | Read aggregate call metrics; requires `X-API-Key` |
@@ -284,6 +287,7 @@ EMI-Due-Reminder-Agent/
 │   ├── config.py              # Environment-backed configuration
 │   ├── db.py                  # SQLAlchemy engine and session factory
 │   ├── engine.py              # Conversation orchestration
+│   ├── call_report.py         # One saved call for the website, without private fields
 │   ├── main.py                # FastAPI application and HTTP routes
 │   ├── models.py              # Customer, CallSession and CallEvent models
 │   ├── prompts.py              # State-specific prompts
@@ -299,6 +303,7 @@ EMI-Due-Reminder-Agent/
 ├── frontend/
 │   ├── src/
 │   │   ├── features/
+│   │   │   ├── history/        # Calls of this browser: transcript, steps, read aloud
 │   │   │   ├── home/           # What the agent does, with a sample call
 │   │   │   └── call/           # The demo call: customers, microphone, voice
 │   │   ├── components/
@@ -517,7 +522,8 @@ The sample `.env.example` does not currently list `FRONTEND_ORIGINS`; set it sep
 ## ⚠️ Current scope and limitations
 
 - The demo call is a simulation in the browser. No phone network is connected and nobody is called.
-- There is no page for past calls or for cases that need a person. The backend saves them, but has no endpoint that lists them.
+- There is no page for cases that need a person. The backend saves them, and `/dispositions` lists them with the API key.
+- Anyone who has the ID of a call can read it. No sound is saved, so the call history reads the saved words aloud.
 - Voice in the demo call was tested automatically with a fake microphone and a scripted model. Real microphones, speakers and phones need the manual checks in `docs/VOICE_RESULTS.md`.
 - All visitors share the two demo customers. After "don't call me" or six wrong answers, that customer is blocked for everybody until `python -m app.seed --reset` runs.
 - `/health` returns application status only; it does not prove database, Groq or speech-provider readiness.

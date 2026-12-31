@@ -86,26 +86,6 @@
   min-width: 0;
 }
 
-.play-button {
-  background: var(--action);
-  border: 0;
-  border-radius: 50%;
-  color: #fff;
-  display: grid;
-  flex: none;
-  height: 52px;
-  place-items: center;
-  width: 52px;
-}
-
-.play-button:hover {
-  background: #d95619;
-}
-
-.time {
-  font-variant-numeric: tabular-nums;
-}
-
 .sample-note {
   color: var(--on-midnight);
   font-size: 15px;

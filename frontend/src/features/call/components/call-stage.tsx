@@ -1,4 +1,5 @@
 import { Keyboard, Mic, MicOff, PhoneOff, Volume2, VolumeX } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { ResultChip } from '@/components/shared/result-chip'
 import { describeResult, suggestAnswer } from '../call-text'
 import type { DemoCustomer } from '../customers'
@@ -27,6 +28,9 @@ export function CallStage({ call, customer }: CallStageProps) {
         <button className="button button-main" onClick={call.reset} autoFocus>
           New call
         </button>
+        <Link className="stage-link" to={`/calls/${call.callId}`}>
+          See this call in the history
+        </Link>
       </section>
     )
   }

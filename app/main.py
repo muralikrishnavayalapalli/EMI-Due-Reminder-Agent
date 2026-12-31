@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import config
+from app.call_report import call_report
 from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
@@ -59,6 +60,15 @@ def create_call(body: StartCall, db: Session = Depends(get_db)):
         raise HTTPException(429, "Too many failed identity checks. Please try again later.")
     session, opening = start_call(db, customer)
     return {"session_id": session.id, "reply": opening, "state": session.state}
+
+
+@app.get("/calls/{session_id}")
+def read_call(session_id: str, db: Session = Depends(get_db)):
+    """There is no login, so there is also no public list. The random ID is the key to one call."""
+    session = db.get(CallSession, session_id)
+    if not session:
+        raise HTTPException(404, "Unknown session")
+    return call_report(db, session)
 
 
 class Turn(BaseModel):

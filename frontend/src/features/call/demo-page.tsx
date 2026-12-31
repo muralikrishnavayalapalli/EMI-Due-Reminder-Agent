@@ -38,7 +38,7 @@ export function DemoPage() {
   }
 
   return (
-    <div className="wrap call-page" data-view={view} ref={pageRef}>
+    <div className="wrap full-page call-page" data-view={view} ref={pageRef}>
       <div className="call-heading">
         <h1>Demo call</h1>
         <p className="muted">You play the customer. No phone rings.</p>

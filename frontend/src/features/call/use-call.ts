@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CallApiError, sendRecording, sendText, startCall } from './api/call-api'
+import { saveCall, updateCall } from '@/lib/saved-calls'
 import { explainStartError, hideDigits } from './call-text'
 import type { AgentState, CallLine, CallPhase, TurnAnswer } from './call-types'
 import type { DemoCustomer } from './customers'
@@ -17,6 +18,7 @@ function line(kind: CallLine['kind'], text: string): CallLine {
 
 export function useCall(onLevel: (level: number) => void) {
   const [phase, setPhase] = useState<CallPhase>('choose')
+  const [callId, setCallId] = useState('')
   const [customer, setCustomer] = useState<DemoCustomer | null>(null)
   const [agentState, setAgentState] = useState<AgentState>('GREETING')
   const [lines, setLines] = useState<CallLine[]>([])
@@ -53,6 +55,16 @@ export function useCall(onLevel: (level: number) => void) {
     return release
   }, [release])
 
+  // Keep the list of the call history up to date. It never holds the words.
+  useEffect(() => {
+    const shape = lines.flatMap(({ kind, text }) => (kind === 'check' ? [] : [kind === 'agent' ? text.length : -text.length]))
+    if (shape.length) updateCall(sessionId.current, { shape, disposition })
+  }, [lines, disposition])
+
+  useEffect(() => {
+    if (phase === 'ended') updateCall(sessionId.current, { endedAt: new Date().toISOString() })
+  }, [phase])
+
   const say = (text: string, next: CallPhase) => {
     if (!sound.current) {
       setPhase(next)
@@ -63,7 +75,7 @@ export function useCall(onLevel: (level: number) => void) {
       speech.current = null
       if (!heard) setNotice(NO_VOICE)
       setPhase(next)
-    }, () => microphone.current?.agentStarted())
+    }, { onSound: () => microphone.current?.agentStarted() })
   }
 
   const start = async (chosen: DemoCustomer) => {
@@ -83,8 +95,17 @@ export function useCall(onLevel: (level: number) => void) {
       await microphoneReady
       if (current !== run.current) return
       sessionId.current = call.sessionId
+      setCallId(call.sessionId)
       setAgentState(call.state)
       setDisposition(null)
+      saveCall({
+        id: call.sessionId,
+        accountId: chosen.accountId,
+        startedAt: new Date().toISOString(),
+        endedAt: null,
+        disposition: null,
+        shape: [],
+      })
       setLines([line('agent', call.reply)])
       say(call.reply, 'your-turn')
     } catch (error) {
@@ -262,7 +283,7 @@ export function useCall(onLevel: (level: number) => void) {
   }, [phase, deaf, holdUntil, nobodyAnswers])
 
   return {
-    phase, customer, agentState, lines, disposition, notice, soundOn, typing, muted, holdUntil,
+    phase, callId, customer, agentState, lines, disposition, notice, soundOn, typing, muted, holdUntil,
     start, answerByText, toggleMute, toggleTyping, toggleSound, end, reset,
   }
 }

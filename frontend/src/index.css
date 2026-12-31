@@ -181,6 +181,10 @@ p {
   background: var(--mist);
 }
 
+.nav-icon {
+  display: none;
+}
+
 .nav-link.nav-call {
   background: var(--action);
   color: #fff;
@@ -308,6 +312,42 @@ p {
   background: var(--customer-on-midnight);
 }
 
+/* A page that fills the window exactly. Only boxes inside it scroll. */
+
+.app:has(.full-page) {
+  height: 100dvh;
+  min-height: 500px;
+}
+
+.app:has(.full-page) > main {
+  display: flex;
+  min-height: 0;
+}
+
+.app:has(.full-page) .site-footer {
+  display: none;
+}
+
+.play-button {
+  background: var(--action);
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  display: grid;
+  flex: none;
+  height: 52px;
+  place-items: center;
+  width: 52px;
+}
+
+.play-button:hover {
+  background: #d95619;
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 640px) {
   .wrap {
     padding-left: 18px;
@@ -315,7 +355,7 @@ p {
   }
 
   .brand {
-    font-size: 16px;
+    font-size: 14px;
     gap: 9px;
   }
 
@@ -331,12 +371,21 @@ p {
   }
 
   /* The logo already links to Home, so everything fits in one row. */
-  .site-header nav > :first-child {
+  .site-header nav > :first-child,
+  .nav-link .nav-text {
     display: none;
   }
 
+  .nav-icon {
+    display: block;
+  }
+
+  .site-header nav {
+    gap: 6px;
+  }
+
   .nav-link {
-    padding: 0 14px;
+    padding: 0 12px;
     white-space: nowrap;
   }
 
@@ -346,6 +395,12 @@ p {
   }
 
   .sound-bars span:nth-child(even) {
+    display: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .nav-call svg {
     display: none;
   }
 }

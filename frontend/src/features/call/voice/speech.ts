@@ -1,6 +1,10 @@
+import type { Speaker } from '@/lib/sound-picture'
+
 const PLEASANT_VOICES = ['neerja', 'swara', 'heera', 'veena', 'priya', 'aria', 'jenny', 'sonia', 'samantha', 'zira']
 /** 1 is the normal speed of the voice, which sounds slow in a call. */
 const RATE = 1.2
+/** Lower, so the two speakers differ even if the computer has only one voice. */
+const CUSTOMER_PITCH = 0.8
 const CHARACTERS_PER_SECOND = 14
 /** Some online voices stop in the middle of a long text, so a long reply is cut between sentences. */
 const MAX_PIECE = 180
@@ -36,7 +40,11 @@ export function unlockSpeech(): void {
 }
 
 /** Calls onDone(true) after the last word, or onDone(false) if no voice made a sound. */
-export function speak(text: string, onDone: (heard: boolean) => void, onSound?: () => void): Speech {
+export function speak(
+  text: string,
+  onDone: (heard: boolean) => void,
+  { onSound, speaker = 'agent' }: { onSound?: () => void; speaker?: Speaker } = {},
+): Speech {
   const pieces = cut(text)
   let finished = false
   let index = 0
@@ -57,12 +65,13 @@ export function speak(text: string, onDone: (heard: boolean) => void, onSound?: 
 
   const play = () => {
     const piece = pieces[index]
-    const voice = pickVoice(speechSynthesis.getVoices())
+    const voice = pickVoice(speechSynthesis.getVoices(), speaker)
     const utterance = new SpeechSynthesisUtterance(piece)
     current = utterance
     if (voice) utterance.voice = voice
     utterance.lang = voice?.lang ?? 'en-IN'
     utterance.rate = RATE
+    if (speaker === 'customer') utterance.pitch = CUSTOMER_PITCH
     startedAt = 0
     const isCurrent = () => !finished && current === utterance
 
@@ -80,7 +89,7 @@ export function speak(text: string, onDone: (heard: boolean) => void, onSound?: 
       if (!isCurrent()) return
       window.clearTimeout(timer)
       if (voice) brokenVoices.add(voice.name)
-      const other = pickVoice(speechSynthesis.getVoices())
+      const other = pickVoice(speechSynthesis.getVoices(), speaker)
       if (!voice || !other) {
         speechSynthesis.cancel()
         finish(false)
@@ -153,7 +162,8 @@ function cut(text: string): string[] {
   }, [])
 }
 
-function pickVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+/** The agent gets the best voice, the customer in a replay gets the next one. */
+function pickVoice(voices: SpeechSynthesisVoice[], speaker: Speaker): SpeechSynthesisVoice | undefined {
   const score = (voice: SpeechSynthesisVoice) => {
     const name = voice.name.toLowerCase()
     const language = voice.lang.replace('_', '-').toLowerCase()
@@ -163,7 +173,8 @@ function pickVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undef
       (PLEASANT_VOICES.some((pleasant) => name.includes(pleasant)) ? 15 : 0)
     )
   }
-  return voices
+  const [best, second] = voices
     .filter((voice) => voice.lang.toLowerCase().startsWith('en') && !brokenVoices.has(voice.name))
-    .sort((a, b) => score(b) - score(a))[0]
+    .sort((a, b) => score(b) - score(a))
+  return speaker === 'customer' ? (second ?? best) : best
 }

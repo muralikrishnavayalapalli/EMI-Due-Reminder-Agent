@@ -32,3 +32,7 @@ export const demoCustomers: DemoCustomer[] = [
     birthYear: '1990',
   },
 ]
+
+export function customerName(accountId: string): string {
+  return demoCustomers.find((customer) => customer.accountId === accountId)?.name ?? accountId
+}

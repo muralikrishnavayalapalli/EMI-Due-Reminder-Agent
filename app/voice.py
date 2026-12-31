@@ -15,6 +15,10 @@ from app.tools import log_event
 logger = logging.getLogger("emi_agent")
 router = APIRouter()
 MAX_AUDIO_BYTES = 5 * 1024 * 1024
+# Helps the speech model with words that it otherwise mishears ("my sale was created").
+PAYMENT_WORDS = (
+    "EMI, PAN, year of birth, salary credited, due date, overdue, extra charges, penalty, interest, instalment, UPI."
+)
 
 def _mark_interrupted_reply(session: CallSession, interrupt_at: int) -> None:
     """Keep only the portion of the latest assistant reply the customer could have heard."""
@@ -58,7 +62,7 @@ def voice_turn(
             data,
             audio.filename or "audio.webm",
             language=config.STT_LANGUAGE,
-            prompt=f"{session.customer.full_name}. EMI, PAN, overdue, penalty, interest, birth year.",
+            prompt=f"{session.customer.full_name}. {PAYMENT_WORDS}",
         )
     except Exception as exc:  # provider or network failure
         logger.warning("speech-to-text failed: call=%s error=%s", session.id, type(exc).__name__)

@@ -78,21 +78,7 @@
   animation: spin 1s linear infinite;
 }
 
-/* The call. It fills the window exactly, and only the transcript scrolls. */
-
-.app:has(.call-page) {
-  height: 100dvh;
-  min-height: 500px;
-}
-
-.app:has(.call-page) > main {
-  display: flex;
-  min-height: 0;
-}
-
-.app:has(.call-page) .site-footer {
-  display: none;
-}
+/* The call */
 
 .call-page {
   --level: 0;
@@ -573,6 +559,11 @@
   .stage-actions button {
     padding: 0 14px;
   }
+}
+
+.stage-link {
+  color: inherit;
+  text-underline-offset: 3px;
 }
 
 /* Low windows and small phones: everything still fits without scrolling. */

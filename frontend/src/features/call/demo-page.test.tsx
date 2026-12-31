@@ -2,7 +2,9 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearCalls, readCalls } from '@/lib/saved-calls'
 import { DemoPage } from './demo-page'
 import type { ListeningMode, MicrophoneEvents } from './voice/microphone'
 
@@ -54,7 +56,9 @@ const sentTexts = () =>
 async function startAsRahul() {
   render(
     <StrictMode>
-      <DemoPage />
+      <MemoryRouter>
+        <DemoPage />
+      </MemoryRouter>
     </StrictMode>,
   )
   await user.click(screen.getByRole('button', { name: 'Start the call as Rahul Sharma' }))
@@ -67,6 +71,7 @@ const customerLines = () => [...document.querySelectorAll('.transcript .customer
 beforeEach(() => {
   user = userEvent.setup()
   fetchMock.mockReset()
+  clearCalls()
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('scrollTo', vi.fn())
 })
@@ -123,6 +128,9 @@ describe('demo call by typing', () => {
     await answer('Yes')
     expect(await screen.findByText('Promise recorded')).toBeTruthy()
     expect(document.body.textContent).not.toContain('PTP_AGREED')
+    expect(screen.getByRole('link', { name: 'See this call in the history' }).getAttribute('href')).toBe('/calls/call-1')
+    expect(readCalls()).toMatchObject([{ id: 'call-1', disposition: 'PTP_AGREED', shape: [opening.reply.length, -3, 25] }])
+    expect(readCalls()[0].endedAt).not.toBeNull()
     await user.click(screen.getByRole('button', { name: 'New call' }))
     expect(screen.getByRole('heading', { name: 'Who do you want to be?' })).toBeTruthy()
   })

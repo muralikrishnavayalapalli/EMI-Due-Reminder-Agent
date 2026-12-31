@@ -1,4 +1,4 @@
-import { Mic } from 'lucide-react'
+import { History, Mic } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Logo } from '@/components/shared/logo'
@@ -29,6 +29,10 @@ export function AppShell() {
           <nav aria-label="Main">
             <NavLink className="nav-link" to="/" end>
               Home
+            </NavLink>
+            <NavLink className="nav-link" to="/calls" aria-label="Call history">
+              <History className="nav-icon" size={21} aria-hidden="true" />
+              <span className="nav-text">Call history</span>
             </NavLink>
             <NavLink className="nav-link nav-call" to="/demo">
               <Mic size={19} aria-hidden="true" />

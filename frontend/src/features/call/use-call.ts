@@ -184,6 +184,8 @@ export function useCall(onLevel: (level: number) => void) {
       const opened = await Microphone.open({
         onLevel,
         onSpeech: () => current === run.current && events.current?.onSpeech(),
+        onMaybeSpeech: () => speech.current?.pause(),
+        onFalseAlarm: () => speech.current?.resume(),
         onAnswer: (recording) => current === run.current && events.current?.onAnswer(recording),
       })
       if (current === run.current) microphone.current = opened
@@ -195,13 +197,25 @@ export function useCall(onLevel: (level: number) => void) {
     }
   }
 
+  const stopAgent = () => {
+    if (!speech.current) return
+    // 0 means that no sound came yet, so the customer answers what is on the screen.
+    const heard = speech.current.spokenCharacters()
+    speech.current.cancel()
+    speech.current = null
+    interruptAt.current = heard
+    if (heard > 0) setLines((before) => cutLastReply(before, heard))
+  }
+
+  /** The button for a loud room, where the voice alone does not stop the agent. */
+  const interrupt = () => {
+    if (phase !== 'speaking') return
+    stopAgent()
+    setPhase('your-turn')
+  }
+
   const customerSpeaks = () => {
-    if (speech.current) {
-      // 0 means that no sound came yet, so the customer answers what is on the screen.
-      interruptAt.current = speech.current.spokenCharacters()
-      speech.current.cancel()
-      speech.current = null
-    }
+    stopAgent()
     setNotice(null)
     setHoldUntil(null)
     setPhase('listening')
@@ -285,8 +299,18 @@ export function useCall(onLevel: (level: number) => void) {
 
   return {
     phase, callId, customer, agentState, lines, disposition, notice, soundOn, typing, muted, holdUntil,
-    start, answerByText, toggleMute, toggleTyping, toggleSound, end, reset,
+    start, answerByText, interrupt, toggleMute, toggleTyping, toggleSound, end, reset,
   }
+}
+
+/** Shows only what the customer heard. The server keeps the same words. */
+function cutLastReply(all: CallLine[], heard: number): CallLine[] {
+  const last = all.findLastIndex((item) => item.kind === 'agent')
+  return all.map((item, index) => {
+    if (index !== last || heard >= item.text.length) return item
+    const part = item.text.slice(0, heard)
+    return { ...item, text: (part.replace(/\s+\S*$/, '') || part).trim(), interrupted: true }
+  })
 }
 
 function isLastCustomerLine(item: CallLine, index: number, all: CallLine[]): boolean {

@@ -8,6 +8,8 @@ const CUSTOMER_PITCH = 0.8
 const CHARACTERS_PER_SECOND = 14
 /** Some online voices stop in the middle of a long text, so a long reply is cut between sentences. */
 const MAX_PIECE = 180
+/** After a false alarm the agent repeats at most this many characters. */
+const MAX_REPEAT = 40
 /** Right after a cancel, some browsers throw the next text away too. */
 const PAUSE_AFTER_CANCEL_MS = 250
 const START_TIMEOUT_MS = 3000
@@ -21,6 +23,10 @@ const brokenVoices = new Set<string>()
 export interface Speech {
   /** Stop now, without calling onDone. */
   cancel: () => void
+  /** Be quiet for a moment. */
+  pause: () => void
+  /** Go on from the last words that the person heard. */
+  resume: () => void
   /** How much of the text the person has heard, in characters. */
   spokenCharacters: () => number
 }
@@ -47,6 +53,8 @@ export function speak(
 ): Speech {
   const pieces = cut(text)
   let finished = false
+  let paused = false
+  let soundReported = false
   let index = 0
   let pieceStart = 0
   let heard = 0
@@ -108,7 +116,8 @@ export function speak(
     utterance.onstart = () => {
       if (!isCurrent()) return
       startedAt = performance.now()
-      if (index === 0) onSound?.()
+      if (!soundReported) onSound?.()
+      soundReported = true
       window.clearTimeout(timer)
       timer = window.setTimeout(checkForEnd, CHECK_EVERY_MS, 0)
     }
@@ -137,6 +146,12 @@ export function speak(
 
   afterSilence(play)
 
+  const spokenCharacters = () => {
+    if (paused || !startedAt || heard > pieceStart) return heard
+    const estimate = ((performance.now() - startedAt) / 1000) * CHARACTERS_PER_SECOND * RATE
+    return Math.min(pieceStart + pieces[index].length, Math.round(pieceStart + estimate))
+  }
+
   return {
     cancel() {
       finished = true
@@ -144,11 +159,25 @@ export function speak(
       window.clearTimeout(timer)
       speechSynthesis.cancel()
     },
-    spokenCharacters() {
-      if (!startedAt || heard > pieceStart) return heard
-      const estimate = ((performance.now() - startedAt) / 1000) * CHARACTERS_PER_SECOND * RATE
-      return Math.min(text.length, Math.round(pieceStart + estimate))
+    // speechSynthesis.pause() does not work with every voice, so this stops and later says the rest.
+    pause() {
+      if (finished || paused) return
+      heard = spokenCharacters()
+      paused = true
+      current = null
+      window.clearTimeout(timer)
+      speechSynthesis.cancel()
     },
+    resume() {
+      if (finished || !paused) return
+      paused = false
+      const lastLetter = pieceStart + pieces[index].trimEnd().length - 1
+      const from = startOfPhrase(text, pieceStart, Math.min(heard, lastLetter))
+      pieces[index] = pieces[index].slice(from - pieceStart)
+      pieceStart = heard = from
+      afterSilence(play)
+    },
+    spokenCharacters,
   }
 }
 
@@ -160,6 +189,15 @@ function cut(text: string): string[] {
     else pieces.push(sentence)
     return pieces
   }, [])
+}
+
+/** Goes back to the last comma or full stop if it is near, or else to the start of the word. */
+function startOfPhrase(text: string, first: number, position: number): number {
+  const said = text.slice(first, position)
+  const phrase = said.search(/[^,.;!?]*$/)
+  const word = said.search(/\S*$/)
+  const start = said.length - phrase <= MAX_REPEAT ? phrase : word
+  return first + start + (text.slice(first + start).match(/^\s*/)?.[0].length ?? 0)
 }
 
 /** The agent gets the best voice, the customer in a replay gets the next one. */

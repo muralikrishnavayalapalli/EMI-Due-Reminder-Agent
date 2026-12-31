@@ -28,6 +28,8 @@ export interface CallLine {
   text: string
   /** The server never confirmed that it got this line. */
   unconfirmed?: boolean
+  /** The customer spoke before the agent had finished. `text` is what was heard. */
+  interrupted?: boolean
 }
 
 export type CallPhase = 'choose' | 'starting' | 'speaking' | 'your-turn' | 'listening' | 'thinking' | 'ended'

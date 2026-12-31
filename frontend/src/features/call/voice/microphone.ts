@@ -18,6 +18,9 @@ export type ListeningMode = 'answer' | 'interrupt' | 'off'
 export interface MicrophoneEvents {
   onLevel: (level: number) => void
   onSpeech: () => unknown
+  /** Somebody may be interrupting. The agent must be quiet until onSpeech or onFalseAlarm. */
+  onMaybeSpeech: () => unknown
+  onFalseAlarm: () => unknown
   /** null: it was only a noise. */
   onAnswer: (recording: Blob | null) => unknown
 }
@@ -37,7 +40,10 @@ export class Microphone {
   private recordingSince = 0
   private deafUntil = 0
   private speaking = false
+  private checking = false
   private detect = createAnswerDetector()
+  /** One for the whole call, because it learns how loud the agent is in this room. */
+  private readonly interruption = createInterruptDetector()
   private readonly samples: Float32Array<ArrayBuffer>
   private readonly timer: number
   private readonly stream: MediaStream
@@ -47,7 +53,8 @@ export class Microphone {
 
   static async open(events: MicrophoneEvents): Promise<Microphone> {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      // "all" also removes the voice of the agent, which does not come from a web call. Older browsers read it as true.
+      audio: { echoCancellation: { ideal: 'all' }, noiseSuppression: true, autoGainControl: true } as MediaTrackConstraints,
     })
     const context = new AudioContext()
     if (context.state === 'suspended') await context.resume()
@@ -71,13 +78,14 @@ export class Microphone {
     this.mode = mode
     this.speaking = false
     this.discard()
-    this.detect = mode === 'interrupt' ? createInterruptDetector() : createAnswerDetector()
+    this.detect = createAnswerDetector()
+    this.interruption.restart(performance.now())
     if (mode === 'off') this.events.onLevel(0)
+    this.stopChecking()
   }
 
-  /** The first sound of the agent: learn again how loud it is in the microphone. */
   agentStarted(): void {
-    if (this.mode === 'interrupt' && !this.recorder) this.detect = createInterruptDetector()
+    this.interruption.agentStarted(performance.now())
   }
 
   /** A muted microphone sends silence, also to this page. */
@@ -101,28 +109,46 @@ export class Microphone {
     if (this.mode === 'off' || now < this.deafUntil) return
     const level = this.readLevel()
     this.events.onLevel(level)
-    const status = this.detect(level, now)
-
     if (this.mode === 'interrupt') {
-      if (status === 'silent') {
-        this.discard()
-        return
-      }
-      if (!this.recorder) this.record(now)
-      if (status !== 'speaking') return
-      this.mode = 'answer'
-      this.detect = createAnswerDetector(true)
-      this.speaking = true
-      this.events.onSpeech()
+      this.checkInterruption(level, now)
       return
     }
 
+    const status = this.detect(level, now)
     if (!this.recorder || (status === 'silent' && now - this.recordingSince > RESTART_WHEN_SILENT_MS)) this.record(now)
     if (status === 'speaking' && !this.speaking) {
       this.speaking = true
       this.events.onSpeech()
     }
     if (status === 'done') this.finish()
+  }
+
+  private checkInterruption(level: number, now: number): void {
+    const status = this.interruption.check(level, now)
+    if (status === 'silent') {
+      this.discard()
+      this.stopChecking()
+      return
+    }
+    // Record from the first sound, so that no word is lost.
+    if (!this.recorder) this.record(now)
+    if (status === 'checking' && !this.checking) {
+      this.checking = true
+      this.events.onMaybeSpeech()
+    }
+    if (status !== 'speaking') return
+    this.checking = false
+    this.mode = 'answer'
+    this.detect = createAnswerDetector(true)
+    this.speaking = true
+    this.events.onSpeech()
+  }
+
+  /** The agent may go on. */
+  private stopChecking(): void {
+    if (!this.checking) return
+    this.checking = false
+    this.events.onFalseAlarm()
   }
 
   private record(now: number): void {

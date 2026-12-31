@@ -44,20 +44,46 @@ describe('answer of the customer', () => {
 })
 
 describe('interrupting the agent', () => {
+  /** Feeds [milliseconds, loudness of the agent, loudness of the customer]. The agent is quiet while the detector checks. */
+  function call(parts: [number, number, number][]) {
+    const detector = createInterruptDetector()
+    detector.agentStarted(0)
+    let now = 0
+    let quiet = false
+    let stops = 0
+    for (const [duration, agent, customer] of parts) {
+      for (const end = now + duration; now < end; now += 50) {
+        const status = detector.check(Math.hypot(quiet ? 0.004 : agent, customer), now)
+        if (status === 'speaking') return { interrupted: true, stops }
+        if (status === 'checking' && !quiet) stops += 1
+        quiet = status === 'checking'
+      }
+    }
+    return { interrupted: false, stops }
+  }
+
   it('does not take the voice of the agent from the speakers for the customer', () => {
-    const detect = createInterruptDetector()
-    expect(listen(detect, [[600, 0.12], [200, 0.02], [3000, 0.13], [300, 0.01], [3000, 0.12]])).not.toContain('speaking')
+    expect(call([[600, 0.12, 0], [200, 0.02, 0], [3000, 0.13, 0], [300, 0.01, 0], [3000, 0.12, 0]])).toEqual({
+      interrupted: false,
+      stops: 0,
+    })
   })
 
-  it('notices a customer who speaks louder than that', () => {
-    expect(listen(createInterruptDetector(), [[1500, 0.08], [600, 0.3]])).toContain('speaking')
+  it.each([
+    ['with headphones', 0.004, 0.06],
+    ['who is as loud as the agent', 0.1, 0.1],
+    ['who is a little louder than the agent', 0.1, 0.13],
+    ['who is much louder', 0.08, 0.3],
+  ])('notices a customer %s', (_, agent, customer) => {
+    expect(call([[1500, agent, 0], [1500, agent, customer]]).interrupted).toBe(true)
   })
 
-  it('notices a customer with headphones, where no voice of the agent comes back', () => {
-    expect(listen(createInterruptDetector(), [[1500, 0.004], [600, 0.09]])).toContain('speaking')
+  it('goes on after a cough, and does not call it an interruption', () => {
+    expect(call([[1500, 0.05, 0], [200, 0.05, 0.4], [3000, 0.05, 0]])).toEqual({ interrupted: false, stops: 1 })
   })
 
-  it('ignores a short noise', () => {
-    expect(listen(createInterruptDetector(), [[1500, 0.004], [200, 0.4], [1000, 0.004]])).not.toContain('speaking')
+  it('becomes more careful after each false alarm', () => {
+    const knocks = Array.from({ length: 12 }, (): [number, number, number][] => [[200, 0.05, 0.09], [1300, 0.05, 0]]).flat()
+    expect(call([[1500, 0.05, 0], ...knocks]).stops).toBeLessThan(6)
   })
 })

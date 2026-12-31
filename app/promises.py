@@ -95,3 +95,16 @@ def confirm_promise(db, s: CallSession, user_text: str) -> bool:
     log_event(db, s, "PTP", promise)
     db.commit()
     return True
+
+
+def answered_read_back(db, s: CallSession, messages: list[dict]) -> bool:
+    """Record a new proposal at once if the customer has just said yes to exactly this day and amount.
+
+    The agent sometimes reads the promise back before it saves the proposal. Asking again
+    would be the same question twice.
+    """
+    last = s.history[-1] if s.history else {}
+    if not (last.get("content") or "").rstrip().endswith("?"):
+        return False
+    said = next((m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"), "")
+    return confirm_promise(db, s, said)

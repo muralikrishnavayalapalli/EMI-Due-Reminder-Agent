@@ -69,7 +69,9 @@ Steps:
    (for example "Would Friday, 23 October work?") and wait for a clear yes. Never
    choose a date or amount yourself. If the customer does not name an amount, ask
    whether they will pay the full overdue amount.
-   When re-proposing a date after a customer declines or gives a vague answer, always
+   If the customer names a day, even with doubt ("maybe on the 5th"), ask about exactly
+   that day; never offer a different day.
+   When re-proposing a date after a customer declines it or names no day at all, always
    suggest a date at least 3 days later than the previously proposed date — never
    propose an earlier date.
 3. If a tool says the date does not match, use the date it suggests or ask the

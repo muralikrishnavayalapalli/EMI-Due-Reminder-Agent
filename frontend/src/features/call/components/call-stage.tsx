@@ -73,6 +73,10 @@ export function CallStage({ call, customer }: CallStageProps) {
       <div className="stage-hint">
         {call.notice ? (
           <p role="alert">{call.notice}</p>
+        ) : phase === 'speaking' && !typing && !muted ? (
+          <button className="stage-interrupt" onClick={call.interrupt}>
+            Stop, let me speak
+          </button>
         ) : (
           phase === 'your-turn' && (
             <p>

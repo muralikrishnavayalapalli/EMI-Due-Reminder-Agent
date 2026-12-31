@@ -38,6 +38,7 @@ export function Transcript({ lines, waiting }: { lines: CallLine[]; waiting: boo
                 {line.unconfirmed && ' (maybe not received)'}
               </span>
               {line.text}
+              {line.interrupted && <small className="muted">You interrupted here</small>}
             </li>
           ),
         )}

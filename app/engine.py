@@ -18,8 +18,8 @@ from app.tools import end_call, execute_tool, log_event, result_so_far, schemas_
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.promises import (
-    confirm_promise, confirmed_promise, contradicts, lock_call, open_proposal, read_back, reads_back,
-    recorded_text,
+    answered_read_back, confirm_promise, confirmed_promise, contradicts, lock_call, open_proposal,
+    read_back, reads_back, recorded_text,
 )
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
@@ -170,6 +170,10 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             result = {"ok": False, "error": problem}
         else:
             result = execute_tool(db, s, tc.function.name, args)
+            if getattr(s, "_just_proposed", False) and answered_read_back(db, s, messages):
+                s._just_proposed = False
+                result = {"ok": True, "confirmed": True, "next": "The promise is recorded. Do not ask again. "
+                          "Call mark_disposition with PTP_AGREED, then thank the customer and say goodbye."}
         messages.append({
             "role": "tool",
             "tool_call_id": tc.id,

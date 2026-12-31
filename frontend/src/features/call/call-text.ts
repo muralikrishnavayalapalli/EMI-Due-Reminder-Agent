@@ -6,6 +6,8 @@ const RESULTS: Record<string, { result: CallResult; text: string }> = {
   PTP_AGREED: { result: 'promise', text: 'You promised to pay, and the agent saved the day and the amount.' },
   HARDSHIP_ESCALATED: { result: 'person', text: 'You can’t pay now. The agent saved a request for a person.' },
   DISPUTED: { result: 'person', text: 'You say something is wrong. The agent saved a request for a person.' },
+  ESCALATED: { result: 'person', text: 'You wanted to talk to a person. The agent saved a request.' },
+  CUSTOMER_ENDED: { result: 'stopped', text: 'You ended the call before there was a result.' },
   ALREADY_PAID: { result: 'stopped', text: 'You say it is already paid. The agent saved that.' },
   WRONG_PERSON: { result: 'stopped', text: 'Somebody else answered. The agent did not mention the loan.' },
   IDENTITY_DECLINED: { result: 'stopped', text: 'You did not want to share a secret detail. The agent accepted that and did not mention the loan.' },

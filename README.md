@@ -514,7 +514,7 @@ The evaluation framework is a development aid. Passing a test suite or judge sco
 | `AGENT_NAME` | Name that the agent uses in its first sentence | `Asha` |
 | `COMPANY_NAME` | Company that the agent calls for. Spoken before the identity check, so words like "loan" are refused | `Demo Finance` (invented) |
 | `HOLD_SECONDS` | Maximum hold duration configured by the application | `120` |
-| `MAX_HOLDS` | Maximum permitted holds | `1` |
+| `MAX_HOLDS` | How often a customer may ask the agent to wait in one call | `3` |
 | `LOCKOUT_FAILURES` | Failed identity checks of one customer before the lock | `6` |
 | `LOCKOUT_HOURS` | Time window for these failures. Use `1` for a public demo with synthetic data | `24` |
 | `FRONTEND_ORIGINS` | Comma-separated browser origins allowed by backend CORS | `https://emi-due-reminder-agent.pages.dev` |

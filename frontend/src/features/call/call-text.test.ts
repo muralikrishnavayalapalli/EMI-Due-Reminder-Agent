@@ -8,6 +8,7 @@ describe('call texts', () => {
   it('never shows a raw result code', () => {
     expect(describeResult('PTP_AGREED').result).toBe('promise')
     expect(describeResult('DISPUTED').result).toBe('person')
+    expect(describeResult('ESCALATED').result).toBe('person')
     expect(describeResult('SOMETHING_NEW').text).not.toContain('SOMETHING_NEW')
     expect(describeResult(null).text).toContain('You ended the call')
   })

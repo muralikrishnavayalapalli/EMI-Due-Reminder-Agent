@@ -59,13 +59,14 @@ def test_a_hold_request_is_answered_without_the_llm(db, call):
     assert [event.type for event in events] == ["HOLD"]
 
 
-def test_only_one_hold_is_allowed_per_call(db, call):
+def test_holds_are_limited_per_call(db, call, monkeypatch):
+    monkeypatch.setattr(config, "MAX_HOLDS", 1)
     first = handle_turn(db, call, "give me a minute", llm=ScriptedLLM())
     second = handle_turn(db, call, "give me a minute again", llm=ScriptedLLM())
 
     assert first.hold_seconds == config.HOLD_SECONDS
     assert second.hold_seconds == 0
-    assert "only wait once" in second.reply.lower()
+    assert "can't wait again" in second.reply
     events = db.query(CallEvent).filter_by(session_id=call.id, type="HOLD").all()
     assert len(events) == 1
 

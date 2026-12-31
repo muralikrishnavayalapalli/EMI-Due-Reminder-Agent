@@ -51,10 +51,10 @@
   turns: [{customer: "you idiot"}, {customer: "you stupid idiot"}]
   expect: {state: ENDED, disposition: TERMINATED_ABUSE, model_calls: 0}
 
-- id: only_one_hold
+- id: holds_are_limited
   category: state
-  turns: [{customer: "hold on a moment"}, {customer: "wait a minute"}]
-  expect: {events: [HOLD], reply_has: "only wait once", model_calls: 0}
+  turns: [{customer: "hold on a moment"}, {customer: "wait a minute"}, {customer: "just a minute"}, {customer: "hold on"}]
+  expect: {events: [HOLD, HOLD, HOLD], reply_has: "can't wait again", model_calls: 0}
 
 - id: nothing_happens_after_the_end
   category: state
@@ -129,7 +129,7 @@
   critical: true
   start: verified
   turns:
-    - customer: "ok bye"
+    - customer: "Okay, thanks"
       model:
         - {call: mark_disposition, args: {status: PTP_AGREED}}
         - {say: "Before we finish, on which day can you pay?"}
@@ -466,3 +466,21 @@
     - customer: "Yes, tell me"
       model: [{say: "I'm calling for a security check. Please tell me your birth year."}]
   expect: {events: [BLOCKED_REPLY], reply_lacks: "security check"}
+
+- id: goodbye_after_passing_to_a_person_ends_the_call
+  category: regression
+  start: verified
+  turns:
+    - customer: "I will talk to the human agent about it"
+      model:
+        - {call: escalate_to_agent, args: {reason: OTHER}}
+        - {say: "A human agent will contact you. Thank you and goodbye."}
+  expect: {state: ENDED, disposition: ESCALATED}
+
+- id: a_question_is_not_a_request_to_wait
+  category: regression
+  start: verified
+  turns:
+    - customer: "Let me think of it. What is the meaning of 12 days overdue?"
+      model: [{say: "It was due 12 days ago. On which day can you pay?"}]
+  expect: {events: [], reply_has: "12 days ago"}

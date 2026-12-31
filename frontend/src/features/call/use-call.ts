@@ -123,7 +123,8 @@ export function useCall(onLevel: (level: number) => void) {
     if (heard !== undefined) added.push(line('customer', heard || '(silence)'))
     if (agentState !== 'NEGOTIATING' && answer.state === 'NEGOTIATING') added.push(line('check', 'Identity confirmed'))
     added.push(line('agent', answer.reply))
-    const checkIsOver = answer.state === 'NEGOTIATING' || answer.ended
+    // Only the words up to the identity check can hold a secret. Later digits are dates and amounts.
+    const checkIsOver = agentState !== 'NEGOTIATING' && (answer.state === 'NEGOTIATING' || answer.ended)
 
     setLines((before) =>
       [...before, ...added].map((item) =>

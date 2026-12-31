@@ -54,8 +54,33 @@ HOLD_RE = re.compile("|".join(_HOLD_PATTERNS), re.IGNORECASE)
 
 
 def wants_hold(text: str) -> bool:
-    """A pause, unless the same message names a day: "Let me see, I can pay on Friday"."""
-    return bool(HOLD_RE.search(text)) and not dates_in_text([text], clock.today())
+    """A pause, unless the same message names a day or asks something else:
+    "Let me see, I can pay on Friday", "Let me think. What does overdue mean?"."""
+    if not HOLD_RE.search(text) or dates_in_text([text], clock.today()):
+        return False
+    questions = re.findall(r"[^.?!]+\?", text)
+    return all(HOLD_RE.search(question) for question in questions)
+
+
+HANG_UP_RE = re.compile(
+    r"\b(?:end|cut|disconnect) (?:the|this) call\b|\bhang up\b|\b(?:good)?bye\b",
+    re.IGNORECASE,
+)
+NOT_HANG_UP_RE = re.compile(r"\b(?:do not|don['’]?t|never|not)\b[^.?!]{0,15}\b(?:end|cut|disconnect|hang)\b", re.IGNORECASE)
+
+
+def wants_to_hang_up(text: str) -> bool:
+    return any(
+        HANG_UP_RE.search(sentence) and not NOT_HANG_UP_RE.search(sentence) and not sentence.endswith("?")
+        for sentence in re.findall(r"[^.?!]+[.?!]?", text)
+    )
+
+
+GOODBYE_RE = re.compile(r"\b(?:good)?bye\b", re.IGNORECASE)
+
+
+def says_goodbye(reply: str) -> bool:
+    return bool(GOODBYE_RE.search(reply)) and "?" not in reply
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s*(?=[A-Z₹])")
 STAGE_DIRECTION_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")

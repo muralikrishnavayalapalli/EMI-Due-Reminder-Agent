@@ -8,6 +8,8 @@ const ENDINGS: Record<string, string> = {
   PTP_AGREED: 'with a promise',
   HARDSHIP_ESCALATED: 'customer can’t pay now',
   DISPUTED: 'customer says something is wrong',
+  ESCALATED: 'customer wants to talk to a person',
+  CUSTOMER_ENDED: 'the customer hung up',
   ALREADY_PAID: 'customer says it is paid',
   WRONG_PERSON: 'wrong person',
   IDENTITY_DECLINED: 'customer did not want to share a secret detail',

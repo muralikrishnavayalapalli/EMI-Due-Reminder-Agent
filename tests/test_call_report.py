@@ -88,3 +88,11 @@ def test_an_interrupted_reply_is_marked_and_silence_is_empty(client, db, call):
         {"speaker": "customer", "text": "", "interrupted": False},
         {"speaker": "customer", "text": "it is ••••", "interrupted": False},
     ]
+
+
+def test_a_year_in_a_date_is_not_a_secret_after_the_check(client, db, verified_call):
+    verified_call.history = [{"role": "user", "content": "It is [code]"},
+                             {"role": "user", "content": "It was due in December 2026, and I was born in 1995"}]
+    db.commit()
+    texts = [line["text"] for line in client.get(f"/calls/{verified_call.id}").json()["lines"]]
+    assert texts == ["It is ••••", "It was due in December 2026, and I was born in ••••"]

@@ -35,11 +35,13 @@ def _utc(value: datetime | None) -> str | None:
     return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
-def _line(message: dict) -> dict:
+def _line(message: dict, verified: bool) -> dict:
     text = message["content"]
     if message["role"] == "user":
         # A call that stopped during the identity check still has the digits.
-        text = re.sub(r"\d{4,}|\[code\]", "••••", text)
+        # After the check, a year like 2026 belongs to a date.
+        secret = r"(?!\b20[2-3]\d\b)\d{4,}|\[code\]" if verified else r"\d{4,}|\[code\]"
+        text = re.sub(secret, "••••", text)
         return {"speaker": "customer", "text": "" if text == "(silence)" else text, "interrupted": False}
     return {
         "speaker": "agent",
@@ -59,7 +61,7 @@ def call_report(db: Session, session: CallSession) -> dict:
         "started_at": _utc(session.started_at),
         "ended_at": _utc(session.ended_at),
         "disposition": session.disposition,
-        "lines": [_line(message) for message in session.history],
+        "lines": [_line(message, session.verified) for message in session.history],
         "steps": [
             {
                 "type": event.type,

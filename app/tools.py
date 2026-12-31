@@ -113,6 +113,23 @@ def end_call(db, s: CallSession, status: str, notes: str = "") -> None:
     db.commit()
 
 
+def result_so_far(db, s: CallSession) -> str | None:
+    """The result of a verified call that ends now, or None if nothing was agreed or passed on."""
+    if s.ptp_logged:
+        return "PTP_AGREED"
+    escalation = (
+        db.query(CallEvent)
+        .filter_by(session_id=s.id, type="ESCALATION")
+        .order_by(CallEvent.id.desc())
+        .first()
+    )
+    if not escalation:
+        return None
+    return {
+        "DISPUTE": "DISPUTED", "HARDSHIP": "HARDSHIP_ESCALATED", "WAIVER_REQUEST": "HARDSHIP_ESCALATED",
+    }.get(escalation.payload.get("reason"), "ESCALATED")
+
+
 def is_locked(db, customer: Customer) -> bool:
     """True if this customer has too many failed identity checks, in any call."""
     since = utcnow() - timedelta(hours=config.LOCKOUT_HOURS)

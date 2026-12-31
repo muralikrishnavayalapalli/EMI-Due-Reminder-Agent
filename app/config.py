@@ -22,9 +22,14 @@ FRONTEND_ORIGINS = [
     if origin.strip()
 ]
 
-# A customer may place the conversation on hold once while finding verification details.
+# Who is calling. Both are spoken before the identity check, so the company must not
+# reveal a debt. "Demo Finance" is invented.
+AGENT_NAME = os.getenv("AGENT_NAME", "Asha").strip() or "Asha"
+COMPANY_NAME = os.getenv("COMPANY_NAME", "Demo Finance").strip()
+
+# A customer may ask the agent to wait, but not forever.
 HOLD_SECONDS = max(1, int(os.getenv("HOLD_SECONDS", "120")))
-MAX_HOLDS = max(0, int(os.getenv("MAX_HOLDS", "1")))
+MAX_HOLDS = max(0, int(os.getenv("MAX_HOLDS", "3")))
 
 MAX_VERIFY_ATTEMPTS = 2  # in one call
 # Failed identity checks of one customer, added up over all calls.

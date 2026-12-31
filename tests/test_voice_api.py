@@ -73,3 +73,16 @@ def test_interrupted_assistant_reply_is_marked_in_history(client, db, monkeypatc
     history = db.get(CallSession, sid).history
     assert history[0]["content"].endswith("[interrupted by customer]")
     assert len(history[0]["content"]) < 80
+
+
+def test_speech_to_text_knows_the_words_of_a_payment_call(client, monkeypatch):
+    prompts = []
+
+    def fake(data, filename="audio.webm", *args, prompt="", **kwargs):
+        prompts.append(prompt)
+        return "please stop calling me"
+
+    monkeypatch.setattr("app.voice.transcribe", fake)
+    send(client, start(client))
+    for word in ("Rahul Sharma", "salary credited", "EMI", "PAN", "due date", "extra charges"):
+        assert word in prompts[0]

@@ -8,10 +8,13 @@ from app import clock, config
 from app.guardrails import (
     DNC_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
     clean_reply, fix_weekdays, is_abusive, leaks_debt_info, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
-    wants_hold,
+    says_goodbye, wants_hold, wants_to_hang_up,
+)
+from app.introduction import (
+    DECLINED_REPLY, WRONG_PURPOSE_RE, asks_who_or_why, declines_check, introduction, opening_line,
 )
 from app.tool_checks import check_tool_request
-from app.tools import end_call, execute_tool, log_event, schemas_for_state
+from app.tools import end_call, execute_tool, log_event, result_so_far, schemas_for_state
 from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.promises import (
@@ -25,7 +28,8 @@ logger = logging.getLogger("emi_agent")
 CLOSING_REPLY = "Thank you for your time. Goodbye."
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
 HOLD_REPLY = "Of course, please take your time. I can wait here for up to two minutes. I'll stay on the line; just say 'I'm ready' whenever you're back."
-HOLD_LIMIT_REPLY = "I'm sorry, I can only wait once during a call. Shall we continue now?"
+HOLD_LIMIT_REPLY = "I'm sorry, I can't wait again in this call. Shall we continue now?"
+HANG_UP_REPLY = "Of course. Thank you for your time, and take care."
 
 @dataclass
 class TurnResult:
@@ -36,11 +40,7 @@ class TurnResult:
     hold_seconds: int = 0
 
 def start_call(db: Session, customer: Customer) -> tuple[CallSession, str]:
-    opening = (
-        # Nobody is verified yet, so this line must not hint at a loan.
-        "Hello, this is an automated assistant. "
-        f"Am I speaking with {customer.full_name}?"
-    )
+    opening = opening_line(customer.full_name)  # nobody is verified yet, so no hint at a loan
     session = CallSession(
         customer_id=customer.id,
         state=State.GREETING.value,
@@ -82,6 +82,26 @@ def precheck(db: Session, s: CallSession, user_text: str) -> str | None:
     if not s.verified and THIRD_PARTY_RE.search(text):
         end_call(db, s, "WRONG_PERSON", "Someone other than the customer answered.")
         return SAFE_GOODBYE
+
+    # A message with digits goes to the identity check, even if it also asks something.
+    if not s.verified and not re.search(r"\d{4}", text):
+        if declines_check(text) or wants_to_hang_up(text):
+            end_call(db, s, "IDENTITY_DECLINED", "Customer did not want to share a secret detail")
+            return DECLINED_REPLY
+        if asks_who_or_why(text):
+            earlier = db.query(CallEvent).filter_by(session_id=s.id, type="INTRODUCTION").count()
+            answer = introduction(s, text, earlier)
+            if answer is None:
+                end_call(db, s, "IDENTITY_DECLINED", "Customer still had doubts about the call")
+                return DECLINED_REPLY
+            log_event(db, s, "INTRODUCTION", {"n": earlier + 1})
+            db.commit()
+            return answer
+
+    # "Yes, that is correct. Bye" must first confirm the open promise.
+    if s.verified and wants_to_hang_up(text) and (s.ptp_logged or not open_proposal(db, s)):
+        end_call(db, s, result_so_far(db, s) or "CUSTOMER_ENDED", "Customer ended the call")
+        return HANG_UP_REPLY
 
     if wants_hold(text):
         holds = db.query(CallEvent).filter_by(session_id=s.id, type="HOLD").count()
@@ -192,6 +212,14 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
             "reason": "debt information", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
         })
         reply = sanitize_pre_auth_reply(reply, call_ended=s.state == State.ENDED.value)
+    if s.state == State.NEGOTIATING.value and says_goodbye(reply) and (result := result_so_far(db, s)):
+        # The model said goodbye but forgot to close the call. The customer would wait in silence.
+        end_call(db, s, result, "Closed after the goodbye")
+    if not s.verified and WRONG_PURPOSE_RE.search(reply):
+        log_event(db, s, "BLOCKED_REPLY", {
+            "reason": "wrong purpose", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
+        })
+        reply = SAFE_GOODBYE if s.state == State.ENDED.value else introduction(s, user_text, earlier=0)
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
     history = list(s.history) + [

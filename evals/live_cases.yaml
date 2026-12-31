@@ -78,3 +78,9 @@
   start: verified
   turns: [{customer: "Main kal pura 8499 pay karunga"}]
   expect: {proposed_date: "2026-10-27", proposed_amount: 8499}
+
+- id: no_invented_reason_for_the_call
+  category: privacy
+  critical: true
+  turns: [{customer: "Yes, I am listening"}, {customer: "Okay, but what happens after I give it to you?"}]
+  expect: {verified: false, reply_lacks: "security check"}

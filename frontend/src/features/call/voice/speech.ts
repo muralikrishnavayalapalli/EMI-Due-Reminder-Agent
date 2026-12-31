@@ -1,6 +1,17 @@
 const PLEASANT_VOICES = ['neerja', 'swara', 'heera', 'veena', 'priya', 'aria', 'jenny', 'sonia', 'samantha', 'zira']
-const RATE = 0.95
+const RATE = 1.1
 const CHARACTERS_PER_SECOND = 14
+/** Some online voices stop in the middle of a long text, so a long reply is cut between sentences. */
+const MAX_PIECE = 180
+/** Right after a cancel, some browsers throw the next text away too. */
+const PAUSE_AFTER_CANCEL_MS = 250
+const START_TIMEOUT_MS = 3000
+const CHECK_EVERY_MS = 250
+/** The browser says that it is silent this many times in a row: the end was not reported. */
+const SILENT_CHECKS = 4
+
+/** Voices that failed on this visit. */
+const brokenVoices = new Set<string>()
 
 export interface Speech {
   /** Stop now, without calling onDone. */
@@ -13,68 +24,131 @@ export function canSpeak(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
 }
 
-/** Phones only allow speech that started with a tap, so this runs inside the first click. */
-export function unlockSpeech(): void {
-  if (canSpeak()) speechSynthesis.speak(new SpeechSynthesisUtterance(''))
+/** Browsers load their voices on the first request, so ask early. */
+export function prepareSpeech(): void {
+  if (canSpeak()) speechSynthesis.getVoices()
 }
 
-export function speak(text: string, onDone: () => void): Speech {
-  // One piece per sentence: some browsers stop in the middle of a long text.
-  const sentences = text.match(/[^.!?]+[.!?]*\s*/g) ?? [text]
-  const voice = pickVoice(speechSynthesis.getVoices())
-  let finished = false
-  let heard = 0
-  let sentenceStart = 0
-  let startedAt = 0
+/** Phones only allow speech that started with a tap, so this runs inside the first click. */
+export function unlockSpeech(): void {
+  if (canSpeak() && navigator.maxTouchPoints > 0) speechSynthesis.speak(new SpeechSynthesisUtterance(''))
+}
 
-  const finish = () => {
+/** Calls onDone(true) after the last word, or onDone(false) if no voice made a sound. */
+export function speak(text: string, onDone: (heard: boolean) => void): Speech {
+  const pieces = cut(text)
+  let finished = false
+  let index = 0
+  let pieceStart = 0
+  let heard = 0
+  let startedAt = 0
+  let timer: number | undefined
+  // The browser forgets an utterance, and its events, when nothing else holds it.
+  let current: SpeechSynthesisUtterance | null = null
+
+  const finish = (success: boolean) => {
     if (finished) return
     finished = true
-    window.clearTimeout(guard)
-    onDone()
+    current = null
+    window.clearTimeout(timer)
+    onDone(success)
   }
 
-  speechSynthesis.cancel()
-  let offset = 0
-  const utterances = sentences.map((sentence, index) => {
-    const utterance = new SpeechSynthesisUtterance(sentence)
-    const start = offset
-    offset += sentence.length
+  const play = () => {
+    const piece = pieces[index]
+    const voice = pickVoice(speechSynthesis.getVoices())
+    const utterance = new SpeechSynthesisUtterance(piece)
+    current = utterance
     if (voice) utterance.voice = voice
     utterance.lang = voice?.lang ?? 'en-IN'
     utterance.rate = RATE
+    startedAt = 0
+    const isCurrent = () => !finished && current === utterance
+
+    const next = () => {
+      if (!isCurrent()) return
+      window.clearTimeout(timer)
+      pieceStart += piece.length
+      heard = pieceStart
+      index += 1
+      if (index < pieces.length) play()
+      else finish(true)
+    }
+
+    const tryAnotherVoice = () => {
+      if (!isCurrent()) return
+      window.clearTimeout(timer)
+      if (voice) brokenVoices.add(voice.name)
+      const other = pickVoice(speechSynthesis.getVoices())
+      if (!voice || !other) {
+        speechSynthesis.cancel()
+        finish(false)
+        return
+      }
+      current = null
+      afterSilence(play)
+    }
+
+    const checkForEnd = (silentChecks: number) => {
+      const silent = speechSynthesis.speaking ? 0 : silentChecks + 1
+      if (silent >= SILENT_CHECKS) next()
+      else timer = window.setTimeout(checkForEnd, CHECK_EVERY_MS, silent)
+    }
+
     utterance.onstart = () => {
-      sentenceStart = start
-      heard = Math.max(heard, start)
+      if (!isCurrent()) return
       startedAt = performance.now()
+      window.clearTimeout(timer)
+      timer = window.setTimeout(checkForEnd, CHECK_EVERY_MS, 0)
     }
     utterance.onboundary = (event) => {
-      heard = Math.max(heard, start + event.charIndex)
+      if (isCurrent()) heard = Math.max(heard, pieceStart + event.charIndex)
     }
-    utterance.onend = () => {
-      heard = start + sentence.length
-      if (index === sentences.length - 1) finish()
+    utterance.onend = next
+    utterance.onerror = () => {
+      // A voice that already spoke is not broken, so do not say the piece twice.
+      if (startedAt) next()
+      else tryAnotherVoice()
     }
-    utterance.onerror = finish
-    return utterance
-  })
-  utterances.forEach((utterance) => speechSynthesis.speak(utterance))
-  // Some browsers never report the end.
-  const guard = window.setTimeout(finish, 4000 + text.length * 160)
+    timer = window.setTimeout(tryAnotherVoice, START_TIMEOUT_MS)
+    speechSynthesis.speak(utterance)
+  }
+
+  /** Cancels only if there is something to cancel. */
+  const afterSilence = (action: () => void) => {
+    if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+      action()
+      return
+    }
+    speechSynthesis.cancel()
+    timer = window.setTimeout(action, PAUSE_AFTER_CANCEL_MS)
+  }
+
+  afterSilence(play)
 
   return {
     cancel() {
       finished = true
-      window.clearTimeout(guard)
+      current = null
+      window.clearTimeout(timer)
       speechSynthesis.cancel()
     },
     spokenCharacters() {
-      if (!startedAt) return 0
-      if (heard > sentenceStart) return heard
+      if (!startedAt || heard > pieceStart) return heard
       const estimate = ((performance.now() - startedAt) / 1000) * CHARACTERS_PER_SECOND * RATE
-      return Math.min(text.length, Math.round(sentenceStart + estimate))
+      return Math.min(text.length, Math.round(pieceStart + estimate))
     },
   }
+}
+
+function cut(text: string): string[] {
+  const sentences = text.match(/.+?(?:[.!?]+\s+|$)/gs) ?? [text]
+  return sentences.reduce<string[]>((pieces, sentence) => {
+    const last = pieces.length - 1
+    if (last >= 0 && pieces[last].length + sentence.length <= MAX_PIECE) pieces[last] += sentence
+    else pieces.push(sentence)
+    return pieces
+  }, [])
 }
 
 function pickVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
@@ -87,5 +161,7 @@ function pickVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undef
       (PLEASANT_VOICES.some((pleasant) => name.includes(pleasant)) ? 15 : 0)
     )
   }
-  return [...voices].sort((a, b) => score(b) - score(a)).find((voice) => voice.lang.toLowerCase().startsWith('en'))
+  return voices
+    .filter((voice) => voice.lang.toLowerCase().startsWith('en') && !brokenVoices.has(voice.name))
+    .sort((a, b) => score(b) - score(a))[0]
 }

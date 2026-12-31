@@ -4,9 +4,10 @@ import { explainStartError, hideDigits } from './call-text'
 import type { AgentState, CallLine, CallPhase, TurnAnswer } from './call-types'
 import type { DemoCustomer } from './customers'
 import { canRecord, Microphone, type Recording } from './voice/microphone'
-import { canSpeak, speak, unlockSpeech, type Speech } from './voice/speech'
+import { canSpeak, prepareSpeech, speak, unlockSpeech, type Speech } from './voice/speech'
 
 const NOTHING_HEARD = 'I did not hear anything. Press the button and speak, or type your answer.'
+const NO_VOICE = 'Your browser did not play the voice. Please read the answer in the transcript.'
 const NO_MICROPHONE = 'The microphone is not available. You can type your answers.'
 
 function line(kind: CallLine['kind'], text: string): CallLine {
@@ -48,7 +49,10 @@ export function useCall(onLevel: (level: number) => void) {
     setHoldUntil(null)
   }, [])
 
-  useEffect(() => release, [release])
+  useEffect(() => {
+    prepareSpeech()
+    return release
+  }, [release])
 
   const say = (text: string, next: CallPhase) => {
     if (!sound.current) {
@@ -56,8 +60,9 @@ export function useCall(onLevel: (level: number) => void) {
       return
     }
     setPhase(next === 'ended' ? 'ended' : 'speaking')
-    speech.current = speak(text, () => {
+    speech.current = speak(text, (heard) => {
       speech.current = null
+      if (!heard) setNotice(NO_VOICE)
       setPhase(next)
     })
   }
@@ -157,7 +162,8 @@ export function useCall(onLevel: (level: number) => void) {
     const current = run.current
     busy.current = true
     if (speech.current) {
-      interruptAt.current = Math.max(1, speech.current.spokenCharacters())
+      // 0 means that no sound came yet, so the customer answers what is on the screen.
+      interruptAt.current = speech.current.spokenCharacters()
       speech.current.cancel()
       speech.current = null
     }
@@ -177,6 +183,8 @@ export function useCall(onLevel: (level: number) => void) {
         onEnd: (blob) => {
           recording.current = null
           busy.current = false
+          // Windows makes other sounds quieter while a microphone is open. That includes the agent.
+          opened.close()
           if (current !== run.current) return
           if (!blob) {
             setNotice(NOTHING_HEARD)

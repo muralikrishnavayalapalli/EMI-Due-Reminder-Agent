@@ -22,7 +22,7 @@ export function canRecord(): boolean {
   return typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)
 }
 
-/** One microphone for one call, so the browser asks for permission only once. */
+/** Open it for one answer and close it before the agent speaks. */
 export class Microphone {
   private stream: MediaStream | null = null
   private context: AudioContext | null = null

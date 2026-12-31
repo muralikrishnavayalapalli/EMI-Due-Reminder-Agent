@@ -173,6 +173,15 @@ describe('demo call by voice', () => {
     expect(customerLines()).toEqual(['CustomerYes, speaking.'])
   })
 
+  it('closes the microphone before the agent answers', async () => {
+    serverSays({ body: opening }, { body: { ...turn('Year of birth?').body, heard: 'Yes' } })
+    await startAsRahul()
+    await user.click(screen.getByRole('button', { name: 'Speak' }))
+    await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
+    await screen.findAllByText('Year of birth?')
+    expect(stopTrack).toHaveBeenCalledOnce()
+  })
+
   it('does not send an empty recording', async () => {
     FakeRecorder.size = 10
     serverSays({ body: opening })
@@ -212,22 +221,23 @@ describe('demo call by voice', () => {
       }
     }
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance)
-    vi.stubGlobal('speechSynthesis', {
+    const synth = {
+      speaking: false,
       getVoices: () => [],
       cancel: vi.fn(),
-      speak: (utterance: FakeUtterance) => {
-        if (!utterance.text.startsWith('Am I')) return
+      speak(utterance: FakeUtterance) {
+        synth.speaking = true
         utterance.onstart?.()
-        utterance.onboundary?.({ charIndex: 5 })
+        utterance.onboundary?.({ charIndex: 12 })
       },
-    })
+    }
+    vi.stubGlobal('speechSynthesis', synth)
     serverSays({ body: opening }, { body: { ...turn('Year of birth?').body, heard: 'Yes' } })
     await startAsRahul()
     expect(screen.getByText('The agent is speaking')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Speak' }))
     await user.click(await screen.findByRole('button', { name: 'Send my answer' }))
     await screen.findAllByText('Year of birth?')
-    // "Hello. " has 7 characters, and 5 of the next sentence were spoken.
     expect((fetchMock.mock.calls[1][1].body as FormData).get('interrupt_at')).toBe('12')
   })
 })

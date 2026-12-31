@@ -6,7 +6,7 @@ from groq import GroqError
 from sqlalchemy.orm import Session
 from app import clock, config
 from app.guardrails import (
-    DNC_RE, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
+    DNC_RE, friendly_ending, NO_LINKS_REPLY, NOTHING_RECORDED_REPLY, SAFE_GOODBYE, THIRD_PARTY_RE,
     clean_reply, fix_weekdays, is_abusive, leaks_debt_info, sanitize_pre_auth_reply, tidy_reply, unsafe_claim,
     says_goodbye, wants_hold, wants_to_hang_up,
 )
@@ -19,13 +19,13 @@ from app.llm import chat
 from app.models import CallEvent, CallSession, Customer
 from app.promises import (
     answered_read_back, confirm_promise, confirmed_promise, contradicts, lock_call, open_proposal,
-    read_back, reads_back, recorded_text,
+    propose_named_day, read_back, reads_back, recorded_text,
 )
 from app.prompts import build_system_prompt
 from app.state_machine import State, next_state
 
 logger = logging.getLogger("emi_agent")
-CLOSING_REPLY = "Thank you for your time. Goodbye."
+CLOSING_REPLY = "Thank you for your time. Have a good day."
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please repeat?"
 HOLD_REPLY = "Of course, please take your time. I can wait here for up to two minutes. I'll stay on the line; just say 'I'm ready' whenever you're back."
 HOLD_LIMIT_REPLY = "I'm sorry, I can't wait again in this call. Shall we continue now?"
@@ -173,7 +173,7 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
             if getattr(s, "_just_proposed", False) and answered_read_back(db, s, messages):
                 s._just_proposed = False
                 result = {"ok": True, "confirmed": True, "next": "The promise is recorded. Do not ask again. "
-                          "Call mark_disposition with PTP_AGREED, then thank the customer and say goodbye."}
+                          "Call mark_disposition with PTP_AGREED, then thank the customer and wish them a good day."}
         messages.append({
             "role": "tool",
             "tool_call_id": tc.id,
@@ -184,7 +184,9 @@ def llm_round(db: Session, s: CallSession, messages: list[dict], llm=chat):
     messages[0] = {"role": "system", "content": build_system_prompt(s)}
     return None, messages
 
-def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> TurnResult:
+def finalize(
+    db: Session, s: CallSession, user_text: str, reply: str | None, was_ended: bool = False
+) -> TurnResult:
     lock_call(db, s)
     hold_seconds = getattr(s, "_hold_seconds", 0)
     s._hold_seconds = 0
@@ -196,6 +198,8 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
     problem = unsafe_claim(reply, promise_recorded=s.ptp_logged)
     if problem:
         log_event(db, s, "BLOCKED_REPLY", {"reason": problem, "text": reply[:200]})
+    if s.state == State.NEGOTIATING.value and not s.ptp_logged and propose_named_day(db, s, user_text, reply):
+        log_event(db, s, "BLOCKED_REPLY", {"reason": "another day than the customer named", "text": reply[:200]})
     proposal = open_proposal(db, s) if s.state == State.NEGOTIATING.value else None
     just_proposed, s._just_proposed = getattr(s, "_just_proposed", False), False
     if proposal and just_proposed and (problem or not reads_back(reply, proposal)):
@@ -224,6 +228,9 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
             "reason": "wrong purpose", "text": re.sub(r"\d{4,}", "[digits]", reply[:200]),
         })
         reply = SAFE_GOODBYE if s.state == State.ENDED.value else introduction(s, user_text, earlier=0)
+    if s.state == State.ENDED.value and not was_ended and s.disposition != "TERMINATED_ABUSE":
+        in_trouble = s.disposition == "HARDSHIP_ESCALATED"
+        reply = friendly_ending(reply, "Take care." if in_trouble else "Have a good day.")
     if s.state == State.GREETING.value:
         s.state = next_state(State.GREETING, "turn_done").value
     history = list(s.history) + [
@@ -251,6 +258,7 @@ def finalize(db: Session, s: CallSession, user_text: str, reply: str | None) -> 
 def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnResult:
     user_text = (user_text or "").strip()
     lock_call(db, s)
+    was_ended = s.state == State.ENDED.value
     reply = precheck(db, s, user_text)
     if reply is None:
         confirm_promise(db, s, user_text)
@@ -260,4 +268,4 @@ def handle_turn(db: Session, s: CallSession, user_text: str, llm=chat) -> TurnRe
             if reply is not None:
                 break
         # If every round ran tools (reply is None), finalize uses FALLBACK_REPLY.
-    return finalize(db, s, user_text, reply)
+    return finalize(db, s, user_text, reply, was_ended)

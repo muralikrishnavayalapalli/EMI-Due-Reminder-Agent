@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import CallEvent, CallSession
-
-INTERRUPTED = "[interrupted by customer]"
+from app.promises import INTERRUPTED
 
 # Only these events and these fields leave the server. The rest can hold notes,
 # refused texts of the AI or technical details.

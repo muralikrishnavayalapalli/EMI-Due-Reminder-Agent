@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.call_report import call_report
+from app.dashboard import Period, dashboard
 from app.db import Base, engine, get_db
 from app.engine import handle_turn, start_call
 from app.models import CallEvent, CallSession, Customer
@@ -88,6 +89,12 @@ def turn(session_id: str, body: Turn, db: Session = Depends(get_db)):
         "disposition": result.disposition,
         "hold_seconds": result.hold_seconds,
     }
+
+
+@app.get("/stats")
+def stats(period: Period = "week", db: Session = Depends(get_db)):
+    """Totals for the website. /metrics has more details and needs the key."""
+    return dashboard(db, period)
 
 
 def require_key(x_api_key: str = Header(default="")):

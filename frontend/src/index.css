@@ -399,9 +399,29 @@ p {
   }
 }
 
-@media (max-width: 350px) {
+@media (max-width: 480px) {
   .nav-call svg {
     display: none;
+  }
+
+  .nav-link {
+    padding: 0 10px;
+  }
+
+  .nav-link.nav-call {
+    padding: 0 14px;
+  }
+}
+
+/* The logo stays, and screen readers still hear the name. */
+@media (max-width: 350px) {
+  .brand span {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
   }
 }
 

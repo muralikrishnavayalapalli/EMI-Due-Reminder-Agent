@@ -114,11 +114,11 @@ The backend reads secrets and database configuration from Render environment var
 
 ### Website
 
-The React application has three pages:
+The React application has four pages:
 
 - **Home**: what the agent does, a sample call without sound, the four steps of a call and the safety rules.
 - **Demo call**: choose one of the two demo customers and answer the agent by voice or by typing. You can interrupt the agent, and the call ends with a clear result.
-
+- **Dashboard**: how many calls ended and how, per day, with the newest promises and requests for a person. It uses `GET /stats`, which returns totals without call IDs, transcripts or notes.
 - **Call history**: the demo calls that you made in this browser, with the transcript, every step that the code decided, and a button that reads the call aloud.
 
 The website is a demonstration. You play the customer and no phone call is made. There is no login, so there is no public list of calls either: the browser remembers the random IDs of its own calls, and the backend returns a call only for its ID.

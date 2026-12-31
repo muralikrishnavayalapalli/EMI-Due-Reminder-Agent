@@ -35,7 +35,7 @@ describe('app', () => {
   it('links only to pages that work', () => {
     open('/')
     const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(['Home', 'Call history', 'Demo call'])
+    expect(links.map((link) => link.textContent)).toEqual(['Home', 'Dashboard', 'Call history', 'Demo call'])
     expect(links[0].getAttribute('aria-current')).toBe('page')
   })
 

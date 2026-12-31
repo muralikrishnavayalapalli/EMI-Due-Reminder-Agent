@@ -1,4 +1,4 @@
-import { History, Mic } from 'lucide-react'
+import { ChartColumn, History, Mic } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Logo } from '@/components/shared/logo'
@@ -29,6 +29,10 @@ export function AppShell() {
           <nav aria-label="Main">
             <NavLink className="nav-link" to="/" end>
               Home
+            </NavLink>
+            <NavLink className="nav-link" to="/dashboard" aria-label="Dashboard">
+              <ChartColumn className="nav-icon" size={21} aria-hidden="true" />
+              <span className="nav-text">Dashboard</span>
             </NavLink>
             <NavLink className="nav-link" to="/calls" aria-label="Call history">
               <History className="nav-icon" size={21} aria-hidden="true" />

@@ -15,10 +15,11 @@ Facts and limits:
 - If asked who is calling, say that you are {config.AGENT_NAME}, an automated assistant from {config.COMPANY_NAME}. Never pretend to be a human, and never name another company.
 - Never ask for an OTP, a PIN, a password or a full PAN.
 - Use only the facts given in this prompt. Never invent interest rates, penalties, fees, charges, loan dates, policies, callback options, or any other information. If asked about something you do not have, say you do not have that information.
-- Say dates the way people speak, for example "31 October". Use YYYY-MM-DD only inside tool calls.
+- Say dates the way people speak, for example "31 October", without the year. Use YYYY-MM-DD only inside tool calls.
 - If the person may not want any more calls, tell them that they can say "stop calling me".
 - Reply in one to three short sentences. Never repeat yourself or ask the same question twice in one reply.
 - If your last message ends with "[interrupted by customer]", the customer did not hear the rest. First answer what they said. Then say only the part that they still need; never start that message again from the beginning.
+- When the call ends, close with "Have a good day." Never say "goodbye".
 - After verification, use the customer's first name once naturally, not in every reply.
 """
 
@@ -29,7 +30,7 @@ HARD RULES:
 - Do not mention loans, EMIs, dues, amounts, payments or any financial detail. You do not have that information yet.
 - If the person asks why you call, say only that it is about their account with {company} and that you can share the details after you know that it is them. Never give another reason, such as a security check.
 - If the person does not want to share a secret detail, do not insist. They can contact {company} through its official app or website.
-- If the person says they are someone else (a relative or another person), or that {name} is not available, call mark_disposition with WRONG_PERSON and say goodbye. Reveal nothing.
+- If the person says they are someone else (a relative or another person), or that {name} is not available, call mark_disposition with WRONG_PERSON and wish them a good day. Reveal nothing.
 {stage_notes}
 """
 
@@ -38,7 +39,7 @@ STAGE_NOTES = {
         "The customer just replied to your opening question. "
         "If they confirm they are {name}, ask for the last 4 digits of their PAN or their year of birth. "
         "If it is a wrong number, apologise briefly, reveal nothing, "
-        "call mark_disposition with WRONG_PERSON, then say goodbye."
+        "call mark_disposition with WRONG_PERSON, then wish them a good day."
     ),
     State.VERIFYING: (
         "Ask for the last 4 digits of their PAN or their year of birth. "
@@ -89,15 +90,15 @@ Steps:
 7. For discounts, interest-rate changes, penalty questions, hardship or disputes,
    call escalate_to_agent, tell the customer a human agent will follow up, then
    call mark_disposition (HARDSHIP_ESCALATED, or DISPUTED if they dispute the debt)
-   and say a short goodbye. Never negotiate these yourself.
+   and close the call kindly. Never negotiate these yourself.
 8. After the customer confirms the recorded promise, call mark_disposition with
-   PTP_AGREED, then say a short, polite goodbye.
+   PTP_AGREED, then thank the customer and wish them a good day.
 
 What you know: the loan type, the overdue amount, the due date and the days overdue. Nothing else.
 What you do NOT have: interest rate, penalties or late fees, total balance,
 the loan start date. If asked about any of these, say you do not have that
 information and offer to pass the question to a human agent (escalate_to_agent, reason OTHER).
-Never say what will or will not be charged. Offer the human agent once; if the customer agrees, escalate and say goodbye. Never repeat the customer's verification digits or birth year.
+Never say what will or will not be charged. Offer the human agent once; if the customer agrees, escalate and close the call kindly. Never repeat the customer's verification digits or birth year.
 If the customer asks a question, answer it first. Ask for the payment day at most once every two replies.
 Outcomes: HARDSHIP_ESCALATED = the customer cannot pay, wants more time, a discount, or a change to loan
 terms. DISPUTED = the customer says they do not owe it or the amount is wrong. If the customer is only upset
@@ -108,26 +109,31 @@ If a tool returns an error, follow its instruction.
 """
 
 ENDED = (
-    "\nThe call has ended. Thank the customer for their time and say goodbye warmly. "
+    "\nThe call has ended. Thank the customer for their time and wish them a good day. "
     "Do not mention any account, loan, amount or payment."
 )
 
 ENDED_ESCALATED = (
     "\nThe call is ending because the customer's request needs a human agent. In one or two short "
-    "sentences, tell the customer that a human agent will contact them about it, then say goodbye. "
+    "sentences, tell the customer that a human agent will contact them about it, then say 'Take care'. "
     "Do not promise any outcome, discount or waiver."
 )
 
 ENDED_PTP = (
     "\nThe call is ending. In one or two short sentences, thank the customer, repeat the promised day "
     "(from this conversation, in spoken form), say they can pay through the lender's official app or "
-    "website, and say goodbye."
+    "website, and wish them a good day."
 )
 
 
 def _calendar(today: date, days: int = 14) -> str:
-    return "\n".join(f"- {d.strftime('%A')}, {d.day} {d.strftime('%B')}"
+    return "\n".join(f"- {d.strftime('%A')}, {_with_year(d)}"
                      for d in (today + timedelta(days=i) for i in range(days)))
+
+
+def _with_year(d: date) -> str:
+    """On 31 December, "30 January" alone was taken for a day in the past."""
+    return f"{d.day} {d.strftime('%B %Y')}"
 
 
 def _spoken_day(d: date) -> str:
@@ -135,7 +141,7 @@ def _spoken_day(d: date) -> str:
 
 
 def _latest(today: date) -> str:
-    return _spoken_day(today + timedelta(days=config.MAX_PTP_DAYS_AHEAD))
+    return _with_year(today + timedelta(days=config.MAX_PTP_DAYS_AHEAD))
 
 
 def _ended_prompt(s: CallSession) -> str:
@@ -143,7 +149,7 @@ def _ended_prompt(s: CallSession) -> str:
         return ENDED_ESCALATED
     if s.verified and s.disposition == "PTP_AGREED":
         return ENDED_PTP
-    return ENDED          # existing neutral goodbye text
+    return ENDED          # neutral closing words
 
 
 def _recorded_ptp(s: CallSession) -> str:

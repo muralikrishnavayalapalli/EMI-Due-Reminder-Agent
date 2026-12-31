@@ -77,10 +77,23 @@ def wants_to_hang_up(text: str) -> bool:
 
 
 GOODBYE_RE = re.compile(r"\b(?:good)?bye\b", re.IGNORECASE)
+KIND_WORDS_RE = re.compile(r"\bhave an? (?:\w+ ){1,2}?(?:day|evening|night|afternoon|weekend)\b", re.IGNORECASE)
+REMOVE_GOODBYE_RE = re.compile(r"(?:,?\s*\band)?,?\s*\b(?:good)?bye(?:[ -]bye)?\b(?:\s+for now)?", re.IGNORECASE)
 
 
 def says_goodbye(reply: str) -> bool:
-    return bool(GOODBYE_RE.search(reply)) and "?" not in reply
+    return bool(GOODBYE_RE.search(reply) or KIND_WORDS_RE.search(reply)) and "?" not in reply
+
+
+def friendly_ending(reply: str, words: str = "Have a good day.") -> str:
+    """The last words of a call. "Goodbye" sounds like the end of the relationship."""
+    text = REMOVE_GOODBYE_RE.sub("", reply)
+    text = re.sub(r"([.!?])(?:\s*[.!?])+", r"\1", text).lstrip(" ,.!?").rstrip(" ,")
+    if KIND_WORDS_RE.search(text) or re.search(r"\btake care\b", text, re.IGNORECASE):
+        return text
+    if text and text[-1] not in ".!?":
+        text += "."
+    return f"{text} {words}".strip()
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s*(?=[A-Z₹])")
 STAGE_DIRECTION_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
@@ -125,7 +138,7 @@ SAFE_VERIFY_PROMPT = (
     "Could you please share the last four digits of your PAN or your year of birth?"
 )
 
-SAFE_GOODBYE = "Sorry for the interruption. Have a good day. Goodbye."
+SAFE_GOODBYE = "Sorry for the interruption. Have a good day."
 
 
 NO_LINKS_REPLY = (

@@ -3,12 +3,16 @@
 PTP_PROPOSED  the customer named a day and an amount; the agent must read them back
 PTP           the customer answered the read-back with a clear yes
 """
-from datetime import date
+from datetime import date, timedelta
 
-from app import clock
+from app import clock, config
 from app.models import CallEvent, CallSession
-from app.tool_checks import amounts_in_text, dates_in_text, dates_promised, is_clear_yes
-from app.tools import log_event, new_id
+from app.tool_checks import (
+    amounts_customer_agreed_to, amounts_in_text, dates_in_text, dates_promised, is_clear_yes,
+)
+from app.tools import execute_tool, log_event, new_id
+
+INTERRUPTED = "[interrupted by customer]"
 
 
 def lock_call(db, s: CallSession) -> None:
@@ -104,7 +108,24 @@ def answered_read_back(db, s: CallSession, messages: list[dict]) -> bool:
     would be the same question twice.
     """
     last = s.history[-1] if s.history else {}
-    if not (last.get("content") or "").rstrip().endswith("?"):
+    heard = (last.get("content") or "").rstrip()
+    if not heard.endswith(("?", INTERRUPTED)):  # "Is that" is enough, the day and the amount were heard
         return False
     said = next((m.get("content") or "" for m in reversed(messages) if m.get("role") == "user"), "")
     return confirm_promise(db, s, said)
+
+
+def propose_named_day(db, s: CallSession, user_text: str, reply: str) -> bool:
+    """Save the day that the customer named if the reply offers a different one.
+
+    The model once took 1 January 2027 for a day that is too late and offered 8 January.
+    """
+    today = clock.today()
+    named, offered = dates_promised(user_text, today), dates_in_text([reply], today)
+    if len(named) != 1 or not offered or named & offered:
+        return False
+    day = named.pop()
+    amounts = amounts_customer_agreed_to([*s.history, {"role": "user", "content": user_text}], s.customer.overdue_amount)
+    if day > today + timedelta(days=config.MAX_PTP_DAYS_AHEAD) or not amounts or len(amounts) != 1:
+        return False
+    return execute_tool(db, s, "log_promise_to_pay", {"ptp_date": day.isoformat(), "amount": amounts.pop()})["ok"]

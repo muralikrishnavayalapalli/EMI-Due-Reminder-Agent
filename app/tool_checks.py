@@ -57,6 +57,8 @@ DOUBT_RE = re.compile(
 )
 # "I think I can pay on 5 January" names a day. The read-back asks for the clear yes.
 THINKS_CAN_PAY_RE = re.compile(r"\bi (?:think|guess),?\s+(?=(?:i|we)(?:'ll|\s+(?:will|can|could))\b.{0,20}\bpay\b)")
+# "I will pay tomorrow, okay?" asks for an answer, but it is not a doubt.
+OKAY_AT_THE_END_RE = re.compile(r"[,.]\s*(?:okay|ok|alright|all right|right)\s*\?\s*$")
 # "I can't pay" takes back an earlier date. "I can't pay the full amount" does not.
 TAKES_BACK_RE = re.compile(
     r"\b(?:not|never|cannot|unable|\w+n't|cant|wont|dont)\b.{0,20}\b(?:pay|do it|make it|manage)\b"
@@ -177,7 +179,7 @@ def dates_promised(text: str, today: date) -> set[date]:
     Simple rules cannot understand every sentence. When they are unsure they
     return nothing, and the agent asks again.
     """
-    text = _plain(text)
+    text = OKAY_AT_THE_END_RE.sub(".", _plain(text))
     if THINKS_CAN_PAY_RE.search(text):
         days = dates_promised(THINKS_CAN_PAY_RE.sub("", text), today)
         return days if len(days) == 1 else set()
